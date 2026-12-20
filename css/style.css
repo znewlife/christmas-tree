@@ -76,9 +76,13 @@ body.theme-emerald {
   top: calc(84px + var(--safe-t));
 }
 
+.has-wechat-tip .guide {
+  top: calc(70px + var(--safe-t));
+}
+
 @media (max-width: 900px), (orientation: portrait) {
   .has-wechat-tip .camera-box {
-    top: calc(142px + var(--safe-t));
+    top: calc(316px + var(--safe-t));
   }
 }
 
@@ -239,38 +243,34 @@ body.ui-hidden .brand .wish.placeholder {
 /* ---------- 右侧玩法面板 ---------- */
 .guide {
   position: fixed;
-  right: calc(22px + var(--safe-r));
-  top: 50%;
-  transform: translateY(-50%);
-  width: 218px;
-  padding: 14px;
-  border-radius: 20px;
+  right: calc(16px + var(--safe-r));
+  top: calc(16px + var(--safe-t));
+  transform: none;
+  width: 158px;
+  padding: 8px;
+  border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 2px;
   z-index: 4;
 }
 
 .guide-title {
-  font-size: 10px;
-  letter-spacing: 0.28em;
-  color: rgba(255, 217, 140, 0.8);
-  padding: 2px 6px 4px;
-  text-transform: uppercase;
+  display: none;
 }
 
 .guide-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 13px;
+  padding: 6px 7px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
@@ -304,9 +304,9 @@ button.guide-item:disabled {
 }
 
 .guide-item .ico {
-  width: 26px;
+  width: 20px;
   text-align: center;
-  font-size: 19px;
+  font-size: 15px;
   line-height: 1;
   flex: none;
   filter: drop-shadow(0 0 8px rgba(255, 220, 160, 0.35));
@@ -320,28 +320,30 @@ button.guide-item:disabled {
 }
 
 .guide-item b {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: rgba(255, 250, 240, 0.95);
 }
 
 .guide-item small {
-  font-size: 10px;
-  line-height: 1.4;
-  color: rgba(230, 224, 245, 0.55);
+  display: none;
 }
 
 .guide-foot {
-  margin-top: 3px;
-  padding: 8px 6px 1px;
+  margin-top: 2px;
+  padding: 6px 4px 1px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 9px;
   color: rgba(230, 224, 245, 0.5);
+}
+
+.guide-foot > span {
+  display: none;
 }
 
 .guide-foot button {
@@ -349,7 +351,7 @@ button.guide-item:disabled {
   background: none;
   padding: 2px 0;
   color: rgba(255, 217, 140, 0.85);
-  font-size: 10px;
+  font-size: 9.5px;
   cursor: pointer;
   white-space: nowrap;
   touch-action: manipulation;
@@ -1091,57 +1093,58 @@ body.ui-hidden .inline-video-close {
     font-size: clamp(32px, 8.4vw, 56px);
   }
 
+  .brand {
+    max-width: calc(100vw - 190px - var(--safe-l) - var(--safe-r));
+  }
+
+  .brand .wish {
+    max-width: 100%;
+  }
+
   .camera-box {
     left: auto;
-    right: calc(14px + var(--safe-r));
+    right: calc(12px + var(--safe-r));
     bottom: auto;
-    top: calc(86px + var(--safe-t));
-    width: 104px;
+    top: calc(258px + var(--safe-t));
+    width: 100px;
   }
 
   .guide {
-    top: auto;
-    bottom: calc(126px + var(--safe-b));
-    left: calc(12px + var(--safe-l));
+    top: calc(12px + var(--safe-t));
     right: calc(12px + var(--safe-r));
-    width: auto;
+    left: auto;
+    bottom: auto;
+    width: 150px;
     transform: none;
-    padding: 8px;
-    border-radius: 18px;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .guide-title {
-    display: none;
+    padding: 7px;
+    border-radius: 15px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
   }
 
   .guide-item {
-    flex: 1 1 calc(50% - 6px);
-    width: auto;
-    padding: 7px 8px;
-    gap: 7px;
-    border-radius: 11px;
+    flex: none;
+    width: 100%;
+    padding: 6px 7px;
+    gap: 6px;
+    border-radius: 9px;
   }
 
   .guide-item .ico {
-    width: 20px;
-    font-size: 16px;
+    width: 18px;
+    font-size: 14px;
   }
 
   .guide-item b {
-    font-size: 11.5px;
-  }
-
-  .guide-item small {
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .guide-foot {
-    flex: 1 1 100%;
-    padding: 5px 6px 0;
-    font-size: 9.5px;
+    flex: none;
+    width: 100%;
+    padding: 5px 4px 0;
+    font-size: 9px;
   }
 
   .status {
@@ -1169,17 +1172,18 @@ body.ui-hidden .inline-video-close {
   }
 
   .guide {
-    padding: 8px;
-    width: 196px;
-    gap: 4px;
+    top: calc(10px + var(--safe-t));
+    padding: 6px;
+    width: 142px;
+    gap: 2px;
   }
 
   .guide-item {
-    padding: 5px 8px;
+    padding: 4px 6px;
   }
 
-  .guide-item small {
-    display: none;
+  .guide-item b {
+    font-size: 10.5px;
   }
 
   .guide-foot {
@@ -1202,15 +1206,45 @@ body.ui-hidden .inline-video-close {
 
 @media (max-width: 520px) {
   .guide {
-    bottom: calc(158px + var(--safe-b));
+    top: calc(10px + var(--safe-t));
+    right: calc(10px + var(--safe-r));
+    width: 136px;
+    padding: 6px;
+  }
+
+  .guide-item {
+    padding: 5px 6px;
+    gap: 5px;
+  }
+
+  .guide-item .ico {
+    width: 17px;
+    font-size: 13px;
+  }
+
+  .guide-item b {
+    font-size: 10.5px;
+  }
+
+  .guide-foot {
+    display: none;
+  }
+
+  .brand {
+    max-width: calc(100vw - 166px - var(--safe-l) - var(--safe-r));
   }
 
   .status {
-    bottom: calc(96px + var(--safe-b));
+    bottom: calc(86px + var(--safe-b));
   }
 
   .camera-box {
-    width: 92px;
+    top: calc(208px + var(--safe-t));
+    width: 88px;
+  }
+
+  .has-wechat-tip .camera-box {
+    top: calc(268px + var(--safe-t));
   }
 
   .toolbar {
