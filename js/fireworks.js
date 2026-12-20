@@ -2,6 +2,13 @@
 const TAU = Math.PI * 2;
 
 const PALETTES = {
+  starry: [
+    [226, 240, 255],
+    [165, 196, 255],
+    [120, 220, 255],
+    [198, 178, 255],
+    [255, 176, 160],
+  ],
   emerald: [
     [255, 216, 140],
     [255, 245, 225],
@@ -38,7 +45,7 @@ export class Fireworks {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.lowPower = lowPower;
-    this.themeKey = 'emerald';
+    this.themeKey = 'starry';
     this.active = false;
     this.rockets = [];
     this.particles = [];
@@ -86,7 +93,8 @@ export class Fireworks {
   }
 
   setTheme(key) {
-    this.themeKey = PALETTES[key] ? key : 'emerald';
+    if (key === 'ice') key = 'starry';
+    this.themeKey = PALETTES[key] ? key : 'starry';
   }
 
   start() {

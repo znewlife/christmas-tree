@@ -1,55 +1,66 @@
 // 3D 粒子圣诞树 + 照片挂树场景（Three.js）
-import * as THREE from '../vendor/three.module.min.js?v=15';
+import * as THREE from '../vendor/three.module.min.js?v=16';
 
-// 主题：粒子配色 / 树顶星 / 柔光 / 背景 / UI 强调色
+// 主题：粒子配色 / 树顶星 / 柔光 / 背景 / 极光 / UI 强调色
+// 每个主题 6 个颜色角色：0-2 树体主色（暗→亮），3 螺旋光带/彩灯，4 白色亮点，5 暖色点缀
 export const THEMES = {
-  emerald: {
-    name: '经典绿金',
-    bodyClass: 'theme-emerald',
+  // 默认主题：对齐参考视频的「深蓝紫极光 + 冷白/淡紫发光树 + 暖色照片」
+  starry: {
+    name: '星河冷白',
+    bodyClass: 'theme-starry',
     palette: [
-      [0.08, 0.85, 0.48],
-      [0.18, 0.95, 0.62],
-      [0.45, 1.0, 0.76],
-      [1.0, 0.78, 0.38],
-      [1.0, 0.93, 0.72],
+      [0.24, 0.20, 0.52],   // 深靛紫（暗部粒子/光晕）
+      [0.55, 0.46, 0.86],   // 淡紫
+      [0.86, 0.78, 0.95],   // 粉白
+      [0.35, 0.72, 1.00],   // 冰蓝光带
+      [0.92, 0.94, 1.00],   // 冷白亮星
+      [1.00, 0.62, 0.52],   // 珊瑚暖色点缀
     ],
-    glow: 0x0f7f57,
-    star: 0xffe9b8,
-    snow: 0xe6efff,
-    bg: ['#1a1738', '#0d1026', '#05060f'],
-    css: { gold: '#ffd98c', goldStrong: '#ffbe5c' },
+    glow: 0x3a3580,
+    star: 0xe6f0ff,
+    snow: 0xe4efff,
+    dust: [0xcfe4ff],
+    aurora: [0x5b9bff, 0x7ae2ff, 0x6f8cff],
+    bg: ['#1b1d46', '#0b0c1f', '#05050c'],
+    css: { gold: '#d9e3ff', goldStrong: '#8fb7ff' },
   },
   rose: {
     name: '粉白浪漫',
     bodyClass: 'theme-rose',
     palette: [
+      [0.55, 0.16, 0.36],
       [0.95, 0.30, 0.58],
-      [1.0, 0.52, 0.75],
-      [1.0, 0.78, 0.88],
-      [1.0, 0.85, 0.58],
-      [1.0, 0.95, 0.92],
+      [1.00, 0.74, 0.86],
+      [1.00, 0.84, 0.55],
+      [1.00, 0.96, 0.92],
+      [1.00, 0.55, 0.60],
     ],
     glow: 0x6b1d46,
     star: 0xffd7e6,
     snow: 0xffe9f2,
-    bg: ['#35173a', '#160f26', '#08060f'],
+    dust: [0xffd9ec],
+    aurora: [0xff5b9d, 0xff9ecb, 0x9a5bff],
+    bg: ['#3a1b3d', '#1a0f26', '#07050c'],
     css: { gold: '#ffd0e2', goldStrong: '#ffa8c8' },
   },
-  ice: {
-    name: '冰蓝雪夜',
-    bodyClass: 'theme-ice',
+  emerald: {
+    name: '经典绿金',
+    bodyClass: 'theme-emerald',
     palette: [
-      [0.14, 0.62, 0.98],
-      [0.38, 0.84, 1.0],
-      [0.72, 0.95, 1.0],
-      [0.72, 0.88, 1.0],
-      [1.0, 1.0, 1.0],
+      [0.04, 0.48, 0.30],
+      [0.08, 0.78, 0.44],
+      [0.42, 1.00, 0.70],
+      [1.00, 0.78, 0.36],
+      [1.00, 0.95, 0.82],
+      [1.00, 0.52, 0.30],
     ],
-    glow: 0x145a8a,
-    star: 0xd6efff,
-    snow: 0xf0f7ff,
-    bg: ['#0f2344', '#091326', '#04060f'],
-    css: { gold: '#bfe4ff', goldStrong: '#8ecbff' },
+    glow: 0x0f7f57,
+    star: 0xffe9b8,
+    snow: 0xe6efff,
+    dust: [0xffe6b0],
+    aurora: [0x1fd18a, 0x4fe6c0, 0x2f7cff],
+    bg: ['#16233f', '#0a1226', '#04070f'],
+    css: { gold: '#ffd98c', goldStrong: '#ffbe5c' },
   },
 };
 
@@ -76,6 +87,36 @@ function makeSoftDotTexture() {
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeAuroraTexture(intensity = 1) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const g = c.getContext('2d');
+  // 几道竖向柔光柱，叠加成极光帘幕
+  for (let k = 0; k < 6; k++) {
+    const cx = 256 * (0.12 + 0.15 * k);
+    const w = (0.055 + 0.045 * (k % 3)) * 256 * intensity;
+    const grad = g.createLinearGradient(cx - w, 0, cx + w, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.5, `rgba(255,255,255,${0.50 + 0.18 * (k % 3)})`);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(cx - w, 0, w * 2, 512);
+  }
+  // 纵向渐隐（上下淡出）
+  g.globalCompositeOperation = 'destination-in';
+  const vg = g.createLinearGradient(0, 0, 0, 512);
+  vg.addColorStop(0, 'rgba(255,255,255,0)');
+  vg.addColorStop(0.28, 'rgba(255,255,255,1)');
+  vg.addColorStop(0.62, 'rgba(255,255,255,0.9)');
+  vg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, 256, 512);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -211,8 +252,8 @@ export class TreeScene {
     this.autoRotate = true;
     this.paused = false;
     this.time = 0;
-    this.themeKey = 'emerald';
-    this.theme = THEMES.emerald;
+    this.themeKey = 'starry';
+    this.theme = THEMES.starry;
 
     this.photos = [];
     this.selected = null;
@@ -225,7 +266,9 @@ export class TreeScene {
     this._buildStars();
     this._buildSnow();
     this._buildExtras();
-    this.setTheme('emerald');
+    this._buildAurora();
+    this._buildDust();
+    this.setTheme('starry');
     this._bindResize();
     this.resize();
   }
@@ -255,23 +298,25 @@ export class TreeScene {
   }
 
   _buildParticles() {
-    const count = this.lowPower ? 13000 : 26000;
+    const count = this.lowPower ? 16000 : 28000;
     const tree = new Float32Array(count * 3);
     const galaxy = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
+    const sparkles = new Float32Array(count);
 
-    // 每个粒子记录「角色」(0-2 树体色、3 金色灯、4 暖白灯) 与亮度，切换主题时重算颜色
+    // 每个粒子记录「角色」(0-2 树体色、3 光带/彩灯、4 白色亮点、5 暖色点缀) 与亮度，切换主题时重算颜色
     const meta = new Float32Array(count * 2);
-    const palette = THEMES.emerald.palette;
+    const palette = THEMES.starry.palette;
     const pickRole = () => {
       const r = Math.random();
       if (r < 0.30) return 0;
-      if (r < 0.56) return 1;
-      if (r < 0.70) return 2;
-      if (r < 0.87) return 3;
-      return 4;
+      if (r < 0.58) return 1;
+      if (r < 0.76) return 2;
+      if (r < 0.86) return 4;
+      if (r < 0.94) return 5;
+      return 3;
     };
 
     const tilt = 0.58;
@@ -283,7 +328,7 @@ export class TreeScene {
       const roll = Math.random();
       let x, y, z, isLight = false;
 
-      if (roll < 0.62) {
+      if (roll < 0.58) {
         // 螺旋树表面
         const t = (i / count) * 0.94 + Math.random() * 0.06;
         const ang = t * TREE_TURNS * TAU + rand(-0.16, 0.16);
@@ -291,7 +336,7 @@ export class TreeScene {
         x = Math.cos(ang) * r;
         z = Math.sin(ang) * r;
         y = -TREE_H / 2 + t * TREE_H + rand(-0.06, 0.06);
-      } else if (roll < 0.9) {
+      } else if (roll < 0.88) {
         // 树体内部填充
         const t = Math.pow(Math.random(), 0.78);
         const ang = Math.random() * TAU;
@@ -300,7 +345,7 @@ export class TreeScene {
         z = Math.sin(ang) * r;
         y = -TREE_H / 2 + t * TREE_H;
       } else {
-        // 金色灯带
+        // 螺旋光带 / 彩灯
         isLight = true;
         const t = Math.pow(Math.random(), 0.9);
         const ang = t * TREE_TURNS * TAU * 0.85 + 0.6 + rand(-0.08, 0.08);
@@ -338,8 +383,14 @@ export class TreeScene {
       galaxy[i3 + 2] = gz;
 
       // 颜色 & 大小
-      const role = isLight ? (Math.random() < 0.55 ? 3 : 4) : pickRole();
-      const bright = rand(0.72, 1.08);
+      let role;
+      if (isLight) {
+        const rr = Math.random();
+        role = rr < 0.6 ? 3 : rr < 0.85 ? 5 : 4;
+      } else {
+        role = pickRole();
+      }
+      const bright = rand(0.7, 1.1);
       meta[i * 2] = role;
       meta[i * 2 + 1] = bright;
       const col = palette[role];
@@ -347,9 +398,18 @@ export class TreeScene {
       colors[i3 + 1] = Math.min(1, col[1] * bright);
       colors[i3 + 2] = Math.min(1, col[2] * bright);
 
-      if (isLight) sizes[i] = rand(1.25, 2.15);
-      else if (roll > 0.86) sizes[i] = rand(0.95, 1.3);
-      else sizes[i] = rand(0.42, 0.95);
+      // 亮点/十字星芒：少量较大的闪烁粒子
+      let sparkle = 0;
+      if (role === 4) sparkle = Math.random() < 0.65 ? 1 : 0;
+      else if (role === 5) sparkle = Math.random() < 0.35 ? 1 : 0;
+      else if (role === 3) sparkle = Math.random() < 0.22 ? 1 : 0;
+      else sparkle = Math.random() < 0.015 ? 1 : 0;
+      sparkles[i] = sparkle;
+
+      if (sparkle) sizes[i] = rand(1.5, 2.55);
+      else if (isLight) sizes[i] = rand(1.0, 1.75);
+      else if (role === 4) sizes[i] = rand(0.85, 1.25);
+      else sizes[i] = rand(0.38, 0.92);
       phases[i] = Math.random();
     }
 
@@ -360,6 +420,7 @@ export class TreeScene {
     geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aSparkle', new THREE.BufferAttribute(sparkles, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 12);
 
     this.pointsMaterial = new THREE.ShaderMaterial({
@@ -374,16 +435,18 @@ export class TreeScene {
         attribute vec3 aColor;
         attribute float aSize;
         attribute float aPhase;
+        attribute float aSparkle;
         uniform float uTime;
         uniform float uProgress;
         uniform float uPixelRatio;
         varying vec3 vColor;
+        varying float vSparkle;
 
         void main() {
           vec3 pos = mix(aTree, aGalaxy, uProgress);
 
           // 树状态下轻轻摇曳
-          float sway = (1.0 - uProgress) * 0.03;
+          float sway = (1.0 - uProgress) * 0.035;
           pos.x += sin(uTime * 0.9 + aPhase * 6.283 + pos.y * 0.8) * sway;
           pos.z += cos(uTime * 0.7 + aPhase * 6.283 + pos.y * 0.8) * sway;
 
@@ -396,22 +459,42 @@ export class TreeScene {
           vec4 mv = modelViewMatrix * vec4(pos, 1.0);
           gl_Position = projectionMatrix * mv;
 
-          float twinkle = 0.62 + 0.38 * sin(uTime * 2.1 + aPhase * 6.283);
-          gl_PointSize = aSize * uPixelRatio * (68.0 / max(1.0, -mv.z)) * (0.82 + 0.32 * twinkle);
+          // 每颗粒子不同频率的闪烁，叠加更细的呼吸
+          float twinkle = 0.5 + 0.5 * sin(uTime * (1.2 + aPhase * 1.8) + aPhase * 6.283);
+          float fine = 0.7 + 0.3 * sin(uTime * 2.7 + aPhase * 41.0);
+          float shimmer = 0.58 * twinkle + 0.42 * fine;
 
-          vColor = aColor * (0.72 + 0.58 * twinkle);
+          gl_PointSize = aSize * uPixelRatio * (76.0 / max(1.0, -mv.z)) * (0.7 + 0.5 * shimmer) * (1.0 + aSparkle * 0.55);
+
+          vColor = aColor * (0.62 + 0.72 * shimmer);
+          vSparkle = aSparkle;
         }
       `,
       fragmentShader: /* glsl */ `
         varying vec3 vColor;
+        varying float vSparkle;
         void main() {
           vec2 uv = gl_PointCoord - 0.5;
           float d = length(uv);
           if (d > 0.5) discard;
-          float glow = smoothstep(0.5, 0.0, d);
-          float core = smoothstep(0.16, 0.0, d);
-          vec3 col = vColor * (glow * 0.72 + core * 1.05);
-          gl_FragColor = vec4(col, (glow * 0.72 + core * 0.55));
+          // 外层柔光 + 内核亮点
+          float glow = pow(smoothstep(0.5, 0.0, d), 1.35);
+          float core = smoothstep(0.14, 0.0, d);
+
+          // 十字星芒（只给 sparkle 粒子）
+          float cross = 0.0;
+          if (vSparkle > 0.01) {
+            float ax = abs(uv.x);
+            float ay = abs(uv.y);
+            float fx = smoothstep(0.032, 0.0, ax) * smoothstep(0.48, 0.06, ay);
+            float fy = smoothstep(0.032, 0.0, ay) * smoothstep(0.48, 0.06, ax);
+            cross = (fx + fy) * vSparkle;
+          }
+
+          vec3 col = vColor * (glow * 0.66 + core * 1.2);
+          col += vec3(0.94, 0.92, 1.0) * (core * 0.14 + cross * 0.62);
+          float alpha = clamp(glow * 0.62 + core * 0.55 + cross * 0.8, 0.0, 1.0);
+          gl_FragColor = vec4(col, alpha);
         }
       `,
       transparent: true,
@@ -431,7 +514,7 @@ export class TreeScene {
   }
 
   _buildStars() {
-    const count = this.lowPower ? 420 : 700;
+    const count = this.lowPower ? 520 : 860;
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
     const c = new THREE.Color();
@@ -445,8 +528,9 @@ export class TreeScene {
       pos[i3 + 1] = y;
       pos[i3 + 2] = Math.sin(th) * rr - 6;
       const tone = Math.random();
-      if (tone > 0.8) c.set('#ffd9a0');
-      else if (tone > 0.55) c.set('#bcd6ff');
+      if (tone > 0.88) c.set('#ffcdb0');
+      else if (tone > 0.62) c.set('#9fc4ff');
+      else if (tone > 0.42) c.set('#cdbcff');
       else c.set('#ffffff');
       const b = rand(0.35, 0.95);
       col[i3] = c.r * b;
@@ -457,11 +541,11 @@ export class TreeScene {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mat = new THREE.PointsMaterial({
-      size: 0.42,
+      size: 0.36,
       map: makeSoftDotTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.88,
       depthWrite: false,
       depthTest: false,
       blending: THREE.AdditiveBlending,
@@ -475,7 +559,7 @@ export class TreeScene {
   }
 
   _buildSnow() {
-    const count = this.lowPower ? 240 : 420;
+    const count = this.lowPower ? 280 : 500;
     const pos = new Float32Array(count * 3);
     const data = [];
     for (let i = 0; i < count; i++) {
@@ -484,20 +568,20 @@ export class TreeScene {
       pos[i3 + 1] = rand(-6, 11);
       pos[i3 + 2] = rand(-9, 4);
       data.push({
-        v: rand(0.35, 1.05),
+        v: rand(0.22, 0.85),
         phase: rand(0, TAU),
-        amp: rand(0.1, 0.4),
+        amp: rand(0.1, 0.45),
         x: pos[i3],
       });
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mat = new THREE.PointsMaterial({
-      size: 0.17,
+      size: 0.15,
       map: makeSoftDotTexture(),
       color: 0xe6efff,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.66,
       depthWrite: false,
       depthTest: false,
       blending: THREE.AdditiveBlending,
@@ -517,14 +601,14 @@ export class TreeScene {
       map: makeSoftDotTexture(),
       color: 0x0f7f57,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.34,
       depthWrite: false,
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
     const glow = new THREE.Sprite(glowMat);
-    glow.position.set(0, 0.7, -1.2);
-    glow.scale.set(8.5, 9.5, 1);
+    glow.position.set(0, 0.6, -1.4);
+    glow.scale.set(9.5, 10.5, 1);
     glow.renderOrder = 0;
     this.treeGroup.add(glow);
     this.glow = glow;
@@ -548,8 +632,8 @@ export class TreeScene {
   }
 
   setTheme(key) {
-    const theme = THEMES[key] || THEMES.emerald;
-    this.themeKey = THEMES[key] ? key : 'emerald';
+    const theme = THEMES[key] || THEMES.starry;
+    this.themeKey = THEMES[key] ? key : 'starry';
     this.theme = theme;
 
     const colors = this.points.geometry.attributes.aColor;
@@ -567,6 +651,110 @@ export class TreeScene {
     this.glow.material.color.setHex(theme.glow);
     this.star.material.color.setHex(theme.star);
     this.snow.material.color.setHex(theme.snow);
+
+    if (this.auroraSprites) {
+      const aur = theme.aurora || [0x3f7cff, 0x53c9ff, 0x6a4dff];
+      for (const sp of this.auroraSprites) {
+        sp.material.color.setHex(aur[sp.userData.slot] || aur[0]);
+      }
+    }
+    if (this.dust) {
+      const dc = this.dust.geometry.attributes.color;
+      const darr = dc.array;
+      for (let i = 0; i < this.dustData.length; i++) {
+        const c = theme.palette[this.dustData[i].role] || theme.palette[4];
+        darr[i * 3] = c[0];
+        darr[i * 3 + 1] = c[1];
+        darr[i * 3 + 2] = c[2];
+      }
+      dc.needsUpdate = true;
+    }
+  }
+
+  // 极光帘幕（参考视频左右两侧的蓝青色光带）
+  _buildAurora() {
+    const texA = makeAuroraTexture(1.0);
+    const texB = makeAuroraTexture(0.62);
+    const defs = [
+      { x: -6.9, y: 2.8, z: -10, sx: 9.4, sy: 15, tex: texA, slot: 0, op: 0.9, phase: 0.0, rot: 0.12, speed: 0.22 },
+      { x: -8.4, y: 1.2, z: -9, sx: 4.8, sy: 12, tex: texB, slot: 1, op: 0.72, phase: 1.7, rot: -0.10, speed: 0.31 },
+      { x: 6.9, y: 2.7, z: -10, sx: 9.4, sy: 15, tex: texA, slot: 2, op: 0.9, phase: 3.1, rot: -0.12, speed: 0.19 },
+      { x: 8.4, y: 1.2, z: -9, sx: 4.8, sy: 12, tex: texB, slot: 1, op: 0.7, phase: 4.6, rot: 0.08, speed: 0.27 },
+      { x: 0.0, y: 6.0, z: -12, sx: 16, sy: 7, tex: texB, slot: 2, op: 0.45, phase: 2.2, rot: 0.0, speed: 0.12 },
+    ];
+    const group = new THREE.Group();
+    this.auroraSprites = [];
+    for (const d of defs) {
+      const mat = new THREE.SpriteMaterial({
+        map: d.tex,
+        color: 0x3f7cff,
+        transparent: true,
+        opacity: d.op,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+        rotation: d.rot,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(d.x, d.y, d.z);
+      sp.scale.set(d.sx, d.sy, 1);
+      sp.renderOrder = 0;
+      sp.userData = {
+        baseX: d.x,
+        baseY: d.y,
+        baseOp: d.op,
+        baseRot: d.rot,
+        phase: d.phase,
+        speed: d.speed,
+        slot: d.slot,
+      };
+      group.add(sp);
+      this.auroraSprites.push(sp);
+    }
+    this.auroraGroup = group;
+    this.scene.add(group);
+  }
+
+  // 漂浮光尘（参考视频里的大颗柔光散景）
+  _buildDust() {
+    const count = this.lowPower ? 140 : 260;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const data = [];
+    const roles = [4, 3, 4, 5];
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      pos[i3] = rand(-11, 11);
+      pos[i3 + 1] = rand(-5, 10);
+      pos[i3 + 2] = rand(-7, 4);
+      data.push({
+        v: rand(0.06, 0.24),
+        phase: rand(0, TAU),
+        amp: rand(0.3, 0.9),
+        x: pos[i3],
+        role: roles[i % roles.length],
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.55,
+      map: makeSoftDotTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    const dust = new THREE.Points(geo, mat);
+    dust.frustumCulled = false;
+    dust.renderOrder = 2;
+    this.dust = dust;
+    this.dustData = data;
+    this.scene.add(dust);
   }
 
   _bindResize() {
@@ -594,6 +782,9 @@ export class TreeScene {
 
     if (this.pointsMaterial) {
       this.pointsMaterial.uniforms.uPixelRatio.value = dpr;
+    }
+    if (this.auroraGroup) {
+      this.auroraGroup.scale.x = aspect < 1 ? Math.max(0.62, aspect / 1.12) : 1;
     }
   }
 
@@ -711,11 +902,11 @@ export class TreeScene {
       this.time += dt;
 
       // 自动缓慢旋转
-      if (this.autoRotate) this.rotationTarget += dt * 0.16;
-      this.rotation = damp(this.rotation, this.rotationTarget, 5.5, dt);
+      if (this.autoRotate) this.rotationTarget += dt * 0.14;
+      this.rotation = damp(this.rotation, this.rotationTarget, 4.6, dt);
 
       // 聚树 / 散开
-      this.progress = damp(this.progress, this.targetProgress, 2.2, dt);
+      this.progress = damp(this.progress, this.targetProgress, 2.4, dt);
       this.pointsMaterial.uniforms.uTime.value = this.time;
       this.pointsMaterial.uniforms.uProgress.value = this.progress;
       this.treeGroup.rotation.y = this.rotation;
@@ -726,8 +917,39 @@ export class TreeScene {
       const starOpacity = 0.75 + 0.25 * Math.sin(this.time * 2.4 + 0.6);
       this.star.material.opacity = starOpacity;
 
+      // 树身柔光呼吸
+      this.glow.material.opacity = 0.34 * (0.82 + 0.18 * Math.sin(this.time * 1.05));
+
       // 背景星星缓慢转动
       this.stars.rotation.y = this.time * 0.012;
+
+      // 极光帘幕缓慢漂移 / 呼吸
+      if (this.auroraSprites) {
+        for (const sp of this.auroraSprites) {
+          const u = sp.userData;
+          sp.position.x = u.baseX + Math.sin(this.time * u.speed + u.phase) * 0.55;
+          sp.position.y = u.baseY + Math.cos(this.time * u.speed * 0.7 + u.phase) * 0.35;
+          sp.material.opacity = u.baseOp * (0.76 + 0.24 * Math.sin(this.time * 0.5 + u.phase));
+          sp.material.rotation = u.baseRot + Math.sin(this.time * 0.24 + u.phase) * 0.06;
+        }
+      }
+
+      // 漂浮光尘缓慢上升 + 闪烁漂移
+      if (this.dust) {
+        const dp = this.dust.geometry.attributes.position;
+        for (let i = 0; i < this.dustData.length; i++) {
+          const d = this.dustData[i];
+          let y = dp.getY(i) + d.v * dt;
+          if (y > 10.5) {
+            y = -5.2;
+            d.x = rand(-11, 11);
+            dp.setZ(i, rand(-7, 4));
+          }
+          dp.setX(i, d.x + Math.sin(this.time * 0.35 + d.phase) * d.amp);
+          dp.setY(i, y);
+        }
+        dp.needsUpdate = true;
+      }
 
       // 下雪
       const pos = this.snow.geometry.attributes.position;

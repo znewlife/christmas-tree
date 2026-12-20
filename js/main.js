@@ -1,6 +1,6 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=15';
-import { Fireworks } from './fireworks.js?v=15';
+import { TreeScene, THEMES } from './tree-scene.js?v=16';
+import { Fireworks } from './fireworks.js?v=16';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -846,7 +846,7 @@ async function enableGesture() {
   cameraBox.hidden = false;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=15');
+      const { HandController } = await import('./gestures.js?v=16');
       hand = new HandController({ video, overlay });
       if (new URLSearchParams(location.search).has('debug')) window.__ctHand = hand;
     }
@@ -966,11 +966,13 @@ btnAuto.addEventListener('click', () => {
 /* ------------------------------------------------------------------ */
 /* 主题切换                                                            */
 /* ------------------------------------------------------------------ */
-const THEME_ORDER = ['emerald', 'rose', 'ice'];
-const THEME_KEY = 'ct3d.theme.v1';
+const THEME_ORDER = ['starry', 'rose', 'emerald'];
+const THEME_KEY = 'ct3d.theme.v2';
+const THEME_ALIASES = { ice: 'starry' };
 
 function applyTheme(key, { save = true } = {}) {
-  if (!THEMES[key]) key = 'emerald';
+  key = THEME_ALIASES[key] || key;
+  if (!THEMES[key]) key = 'starry';
   scene.setTheme(key);
   fireworks.setTheme(key);
   for (const k of THEME_ORDER) document.body.classList.remove(THEMES[k].bodyClass);
@@ -990,9 +992,11 @@ function applyTheme(key, { save = true } = {}) {
 
 function loadTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) || 'emerald';
+    const saved = localStorage.getItem(THEME_KEY) || 'starry';
+    const key = THEME_ALIASES[saved] || saved;
+    return THEMES[key] ? key : 'starry';
   } catch (err) {
-    return 'emerald';
+    return 'starry';
   }
 }
 

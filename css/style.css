@@ -37,9 +37,10 @@ body {
     radial-gradient(ellipse 90% 70% at 50% 38%, #211a4e 0%, #0d1026 48%, #05060f 100%);
 }
 
-body.theme-emerald {
+body.theme-starry,
+body.theme-ice {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 38%, #211a4e 0%, #0d1026 48%, #05060f 100%);
+    radial-gradient(ellipse 90% 72% at 50% 34%, #23244f 0%, #0b0d22 48%, #04050c 100%);
 }
 
 body.theme-rose {
@@ -47,9 +48,9 @@ body.theme-rose {
     radial-gradient(ellipse 90% 70% at 50% 38%, #3a1b3d 0%, #1a0f26 48%, #07050c 100%);
 }
 
-body.theme-ice {
+body.theme-emerald {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 38%, #14284f 0%, #0a1226 48%, #04060f 100%);
+    radial-gradient(ellipse 90% 70% at 50% 38%, #162a45 0%, #0a1226 48%, #04070f 100%);
 }
 
 /* ---------- 微信内置浏览器提示 ---------- */
