@@ -1,6 +1,6 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=19';
-import { Fireworks } from './fireworks.js?v=19';
+import { TreeScene, THEMES } from './tree-scene.js?v=20';
+import { Fireworks } from './fireworks.js?v=20';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -821,36 +821,86 @@ let peaceHoldTime = 0;
 let peaceGapTime = 0;
 
 function gestureErrorMessage(err) {
-  const name = err && err.name;
+  const name = (err && err.name) || '';
+  const msg = (err && err.message) || '';
   if (isWeChat) {
     return '微信内置浏览器可能无法使用摄像头 · 点右上角 ··· 选择「在浏览器中打开」；触摸操作仍可用';
   }
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return '摄像头权限被拒绝 · 请在浏览器地址栏或设置里允许摄像头后重试';
+    return '摄像头权限被拒绝 · 请在浏览器地址栏 / 设置里允许摄像头后重试（点地址栏左侧图标或 Safari 设置 → 网站设置）';
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
     return '没有找到摄像头 · 可以用手指拖动和点击照片继续玩';
   }
-  if (name === 'NotReadableError') {
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
     return '摄像头被其他应用占用 · 关掉占用它的应用后重试';
+  }
+  if (name === 'AbortError') {
+    return '摄像头启动超时 · 请重试；若仍失败请检查是否被其他应用占用';
   }
   if (!window.isSecureContext) {
     return '当前页面不是 HTTPS，浏览器不允许调用摄像头 · 请用 https 链接打开';
   }
-  return `手势启动失败：${(err && err.message) || '未知错误'} · 触摸操作仍可用`;
+  const low = msg.toLowerCase();
+  if (
+    low.includes('模型下载失败') ||
+    low.includes('fetch') ||
+    low.includes('network') ||
+    low.includes('load failed') ||
+    low.includes('abort') ||
+    low.includes('timeout') ||
+    low.includes('超时')
+  ) {
+    return '手势资源加载失败（首次需加载约 16MB 模型与引擎）· 请检查网络后点「开启手势」重试；触摸操作仍可用';
+  }
+  if (low.includes('webgl') || low.includes('wasm') || low.includes('初始化')) {
+    return '当前浏览器手势引擎初始化失败 · 可换 Safari / Chrome 再试；触摸操作仍可用';
+  }
+  return `手势启动失败：${msg || '未知错误'} · 触摸操作仍可用`;
 }
 
 async function enableGesture() {
   btnGesture.disabled = true;
-  btnGesture.textContent = '⏳ 正在准备…';
+  btnGesture.textContent = '⏳ 准备中…';
   cameraBox.hidden = false;
+  statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=19');
-      hand = new HandController({ video, overlay });
+      const { HandController } = await import('./gestures.js?v=20');
+      hand = new HandController({
+        video,
+        overlay,
+        onFatal: (err) => {
+          console.error('[gesture] fatal', err);
+          const wasOn = gestureOn;
+          gestureOn = false;
+          prevGesture = 'none';
+          cameraBox.hidden = true;
+          btnGesture.textContent = '✋ 开启手势';
+          btnGesture.classList.remove('on');
+          if (hand) hand.stop();
+          scene.clearSelection();
+          if (wasOn) {
+            setStatus('手势识别中断 · 点「✋ 开启手势」重新开启；触摸操作仍可用', {
+              error: true,
+              lock: 6000,
+            });
+          }
+        },
+      });
       if (new URLSearchParams(location.search).has('debug')) window.__ctHand = hand;
     }
-    await hand.start();
+    setStatus('正在打开摄像头并加载手势模型…');
+    await hand.start((info) => {
+      if (!info) return;
+      if (info.stage === 'model') {
+        setStatus(info.percent ? `正在下载手势模型 ${info.percent}%…` : '正在下载手势模型…');
+      } else if (info.stage === 'engine') {
+        setStatus('正在初始化手势识别…');
+      } else if (info.stage === 'fallback') {
+        setStatus('正在切换到兼容模式…');
+      }
+    });
     gestureOn = true;
     prevGesture = 'none';
     peaceArmed = true;
@@ -865,7 +915,7 @@ async function enableGesture() {
     cameraBox.hidden = true;
     btnGesture.textContent = '✋ 开启手势';
     btnGesture.classList.remove('on');
-    setStatus(gestureErrorMessage(err), { error: true, lock: 6000 });
+    setStatus(gestureErrorMessage(err), { error: true, lock: 8000 });
   } finally {
     btnGesture.disabled = false;
   }

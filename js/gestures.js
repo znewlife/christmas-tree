@@ -6,6 +6,80 @@ const MODEL_URL = new URL('../assets/hand_landmarker.task', import.meta.url).hre
 
 const DEFAULT_ASPECT = 4 / 3;
 
+function withTimeout(promise, ms, message) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message || '超时')), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+// 下载手部模型（7.5MB）：支持进度回调、超时与重试，尽量走浏览器缓存
+async function fetchModelBuffer(onProgress) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
+    try {
+      // 首次用默认缓存；失败重试时带参数绕过可能被缓存的失败响应
+      const reqUrl =
+        attempt === 0
+          ? MODEL_URL
+          : MODEL_URL + '?retry=' + attempt + '&t=' + Date.now();
+      const res = await fetch(reqUrl, {
+        signal: ctrl.signal,
+        cache: attempt === 0 ? 'default' : 'reload',
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const total = Number(res.headers.get('content-length')) || 0;
+      let buf;
+      if (res.body && res.body.getReader) {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        let lastTick = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (onProgress && total) {
+            const now = Date.now();
+            if (now - lastTick > 120 || received === total) {
+              lastTick = now;
+              onProgress({ stage: 'model', percent: Math.min(99, Math.round((received / total) * 100)) });
+            }
+          }
+        }
+        buf = new Uint8Array(received);
+        let off = 0;
+        for (const c of chunks) {
+          buf.set(c, off);
+          off += c.length;
+        }
+      } else {
+        buf = new Uint8Array(await res.arrayBuffer());
+      }
+      if (!buf.byteLength) throw new Error('模型文件为空');
+      clearTimeout(timer);
+      return buf;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    }
+  }
+  throw new Error('模型下载失败：' + ((lastErr && lastErr.message) || '网络错误'));
+}
+
 // 在 b 点量 a-b-c 的夹角（度）：180° 表示伸直，0° 表示完全折回
 function angleAt(a, b, c) {
   const v1x = a.x - b.x;
@@ -19,15 +93,19 @@ function angleAt(a, b, c) {
 }
 
 export class HandController {
-  constructor({ video, overlay, onLandmarks } = {}) {
+  constructor({ video, overlay, onLandmarks, onFatal } = {}) {
     this.video = video;
     this.overlay = overlay;
     this.onLandmarks = onLandmarks;
+    this.onFatal = onFatal;
 
     this.landmarker = null;
     this.stream = null;
     this.running = false;
     this.loading = false;
+    this._initPromise = null;
+    this.delegate = null;
+    this.detectErrorCount = 0;
     this.aspect = DEFAULT_ASPECT;
 
     this.lastVideoTime = -1;
@@ -50,60 +128,136 @@ export class HandController {
     this._ctx = overlay ? overlay.getContext('2d') : null;
   }
 
-  async init() {
+  async init(onProgress) {
     if (this.landmarker) return;
-    if (this.loading) return;
+    if (this._initPromise) return this._initPromise;
     this.loading = true;
-    try {
-      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      const base = { modelAssetPath: MODEL_URL };
-      const options = {
-        baseOptions: { ...base, delegate: 'GPU' },
-        runningMode: 'VIDEO',
-        numHands: 1,
-        minHandDetectionConfidence: 0.5,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      };
+    this._initPromise = (async () => {
       try {
-        this.landmarker = await HandLandmarker.createFromOptions(vision, options);
-      } catch (err) {
-        // 有的平板浏览器 GPU 委托不可用，退回 CPU
-        options.baseOptions.delegate = 'CPU';
-        this.landmarker = await HandLandmarker.createFromOptions(vision, options);
+        onProgress?.({ stage: 'model', percent: 0 });
+        // 先把模型下载到内存 buffer（可重试、可显示进度），避免 MediaPipe 内部加载失败无从重试
+        const modelBuffer = await fetchModelBuffer((p) => onProgress?.(p));
+        if (!this.landmarker) {
+          onProgress?.({ stage: 'engine' });
+          const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+          const makeOptions = (delegate) => ({
+            baseOptions: { modelAssetBuffer: modelBuffer, delegate },
+            runningMode: 'VIDEO',
+            numHands: 1,
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+          // GPU 优先（加超时防止卡死），不行就退回 CPU，最多再重试一次
+          let lastErr = null;
+          const plan = [
+            { delegate: 'GPU', timeout: 9000 },
+            { delegate: 'CPU', timeout: 22000 },
+            { delegate: 'CPU', timeout: 22000 },
+          ];
+          for (const step of plan) {
+            try {
+              if (step.delegate === 'CPU' && lastErr) onProgress?.({ stage: 'fallback' });
+              this.landmarker = await withTimeout(
+                HandLandmarker.createFromOptions(vision, makeOptions(step.delegate)),
+                step.timeout,
+                '手势引擎初始化超时'
+              );
+              this.delegate = step.delegate;
+              break;
+            } catch (err) {
+              lastErr = err;
+              console.warn('[gesture] init failed:', step.delegate, err);
+              if (step.delegate === 'CPU' && step !== plan[1]) {
+                await new Promise((r) => setTimeout(r, 600));
+              }
+            }
+          }
+          if (!this.landmarker) throw lastErr || new Error('手势引擎初始化失败');
+        }
+        this.detectErrorCount = 0;
+      } finally {
+        this.loading = false;
+        this._initPromise = null;
       }
-      this.running = true;
-    } finally {
-      this.loading = false;
-    }
+    })();
+    return this._initPromise;
   }
 
-  async startCamera() {
+  async startCamera(onProgress) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('浏览器不支持摄像头，或页面不是 HTTPS');
     }
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: 'user',
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-        frameRate: { ideal: 30 },
+    const attempts = [
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 },
+        },
       },
-    });
+      { audio: false, video: { facingMode: { ideal: 'user' } } },
+    ];
+    let stream = null;
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        break;
+      } catch (err) {
+        lastErr = err;
+        const name = err && err.name;
+        if (name === 'OverconstrainedError' || name === 'TypeError' || name === 'NotSupportedError') {
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!stream) throw lastErr || new Error('摄像头启动失败');
+    this.stream = stream;
     this.video.srcObject = this.stream;
     this.video.setAttribute('playsinline', '');
     this.video.muted = true;
-    await this.video.play();
+    try {
+      await this.video.play();
+    } catch (err) {
+      // iOS 偶尔在数据就绪前 play() 会抛 AbortError，稍等重试一次
+      if (err && err.name === 'AbortError') {
+        await new Promise((resolve) => {
+          const done = () => resolve();
+          this.video.addEventListener('loadedmetadata', done, { once: true });
+          setTimeout(done, 800);
+        });
+        await this.video.play();
+      } else {
+        throw err;
+      }
+    }
     if (this.video.videoWidth && this.video.videoHeight) {
       this.aspect = this.video.videoWidth / this.video.videoHeight;
+    }
+    const track = this.stream.getVideoTracks && this.stream.getVideoTracks()[0];
+    if (track) {
+      track.addEventListener('ended', () => {
+        if (this.running) {
+          this.running = false;
+          this.onFatal?.(new Error('摄像头已断开'));
+        }
+      });
     }
     this.lastVideoTime = -1;
   }
 
-  async start() {
-    await this.startCamera();
-    await this.init();
+  async start(onProgress) {
+    // 摄像头权限与模型下载并行，缩短整体等待时间
+    try {
+      await Promise.all([this.startCamera(onProgress), this.init(onProgress)]);
+    } catch (err) {
+      this.stop();
+      throw err;
+    }
     this.running = true;
   }
 
@@ -124,6 +278,7 @@ export class HandController {
   update(now) {
     this.deltaX = 0;
     if (!this.running || !this.landmarker || !this.video) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (this.video.readyState < 2) return;
     if (now - this.lastDetectAt < 28) return;
     if (this.video.currentTime === this.lastVideoTime) return;
@@ -133,7 +288,15 @@ export class HandController {
     let result;
     try {
       result = this.landmarker.detectForVideo(this.video, now);
+      this.detectErrorCount = 0;
     } catch (err) {
+      this.detectErrorCount += 1;
+      if (this.detectErrorCount >= 12) {
+        this.running = false;
+        this.present = false;
+        this.state = 'none';
+        this.onFatal?.(err);
+      }
       return;
     }
     const landmarks = result && result.landmarks && result.landmarks[0];
