@@ -1,7 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=21';
-import { Fireworks } from './fireworks.js?v=21';
-import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=21';
+import { TreeScene, THEMES } from './tree-scene.js?v=22';
+import { Fireworks } from './fireworks.js?v=22';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=22';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -34,6 +34,7 @@ const inlineVideoWrap = $('#inlineVideoWrap');
 const inlineVideo = $('#inlineVideo');
 const inlineVideoClose = $('#inlineVideoClose');
 const inlineVideoCaption = $('#inlineVideoCaption');
+const inlineVideoPlay = $('#inlineVideoPlay');
 const wishLine = $('#wishLine');
 const wishText = $('#wishText');
 const wishModal = $('#wishModal');
@@ -627,7 +628,28 @@ async function fileToVideoItem(file) {
 /* ------------------------------------------------------------------ */
 /* 视频：选中后在卡片位置直接播放（不弹全屏）；👍 手势也能触发          */
 /* ------------------------------------------------------------------ */
+const THUMB_HOLD = 0.6;       // 👍 需要连续保持的时间（秒），避免一抬手就触发
+const THUMB_GAP_RESET = 0.18; // 中途短暂丢失的容忍时间
+const THUMB_REARM = 0.8;      // 触发后需要离开该手势多久才能再次触发
 let inlineVideoPhoto = null;
+
+function updateInlineVideoUI() {
+  const active = !!inlineVideoPhoto;
+  const playing = active && !inlineVideo.paused && !inlineVideo.ended;
+  if (inlineVideoPlay) {
+    inlineVideoPlay.hidden = !active || playing;
+    if (active) inlineVideoPlay.textContent = inlineVideo.ended ? '↻' : '▶';
+  }
+  if (inlineVideoCaption) {
+    inlineVideoCaption.textContent = !active
+      ? 'Video memory'
+      : playing
+        ? 'Video memory'
+        : inlineVideo.ended
+          ? '已播完 · 点 ▶ 重播'
+          : '点 ▶ 或比 👍 播放';
+  }
+}
 
 function teardownInlineVideo() {
   if (!inlineVideoPhoto) return;
@@ -646,10 +668,12 @@ function teardownInlineVideo() {
   }
   inlineVideoWrap.hidden = true;
   scene.setInlineVideoActive(false);
+  updateInlineVideoUI();
 }
 
 function playInlineVideo() {
   if (!inlineVideoPhoto) return;
+  if (!inlineVideo.paused && !inlineVideo.ended) return;
   try {
     if (inlineVideo.ended) inlineVideo.currentTime = 0;
   } catch (err) {
@@ -692,6 +716,7 @@ function syncInlineVideo({ autoplay = false } = {}) {
     inlineVideo.load();
     inlineVideoWrap.hidden = false;
     scene.setInlineVideoActive(true);
+    updateInlineVideoUI();
   }
   const rect = scene.selectedScreenRect();
   if (rect) {
@@ -756,16 +781,41 @@ function handlePhotoClick(idx) {
 function triggerThumbsUp() {
   const p = scene.selected;
   if (p && p.isVideo) {
-    syncInlineVideo({ autoplay: true });
-    setStatus('👍 点赞 · 视频直接播放', { lock: 1800 });
+    syncInlineVideo();
+    if (inlineVideo.paused || inlineVideo.ended) {
+      playInlineVideo();
+      setStatus(`👍 已确认 · 播放视频（保持 ${THUMB_HOLD} 秒）`, { lock: 2000 });
+    } else {
+      // Q2-A：👍 只负责播放；正在播放时不做任何操作
+      setStatus('👍 已确认 · 视频正在播放', { lock: 1600 });
+    }
   } else {
-    setStatus('👍 先点开一个视频，再比 👍 直接播放', { lock: 2200 });
+    setStatus(`👍 先点开一个视频，再比 👍 保持 ${THUMB_HOLD} 秒播放`, { lock: 2400 });
   }
 }
 
 inlineVideo.addEventListener('play', () => {
+  updateInlineVideoUI();
   setStatus('▶ 视频正在播放', { lock: 1600 });
 });
+inlineVideo.addEventListener('pause', () => {
+  updateInlineVideoUI();
+  if (inlineVideoPhoto && !inlineVideo.ended) {
+    setStatus('视频已暂停 · 点 ▶ 或比 👍 保持 0.6 秒继续', { lock: 1800 });
+  }
+});
+inlineVideo.addEventListener('ended', () => {
+  updateInlineVideoUI();
+  if (inlineVideoPhoto) {
+    setStatus('视频播放结束 · 点 ▶ 或比 👍 保持 0.6 秒重播', { lock: 2000 });
+  }
+});
+if (inlineVideoPlay) {
+  inlineVideoPlay.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playInlineVideo();
+  });
+}
 inlineVideoClose.addEventListener('click', (e) => {
   e.stopPropagation();
   scene.clearSelection();
@@ -933,9 +983,48 @@ let lastGestureUi = 0;
 let peaceArmed = true;   // 比耶手势需要稳定保持一小段时间才触发，避免抖动
 let peaceHoldTime = 0;
 let peaceGapTime = 0;
-let thumbArmed = true;   // 👍 点赞手势同样需要短暂保持并防连发
+let thumbArmed = true;   // 👍 手势：需保持 THUMB_HOLD 秒才触发，并有冷却时间
 let thumbHoldTime = 0;
 let thumbGapTime = 0;
+let thumbConfirmUntil = 0;
+
+// ===== 全局手势稳定状态机 =====
+// 所有手势都必须“准确且稳定保持”指定时长后才确认触发；换手势的过渡过程不触发任何效果。
+const GESTURE_HOLD = {
+  fist: 0.28,
+  open: 0.28,
+  pinch: 0.22,
+  peace: 0.36,
+  thumbsUp: THUMB_HOLD,
+};
+const GESTURE_RELEASE = 0.18; // 离开已确认手势多久视为松开
+const PINCH_RELEASE = 0.22;   // 捏合松开稍等，防抖
+const LOST_RELEASE = 0.26;    // 手离开画面多久视为松开
+const CONFIRM_HINT = {
+  fist: '✊ 握拳',
+  open: '🖐 张开',
+  pinch: '🤏 捏合',
+  peace: '✌️ 比耶',
+  thumbsUp: '👍 点赞',
+};
+let gRaw = 'none';        // 最新原始识别结果（尚未确认）
+let gRawSince = 0;        // 当前原始识别结果开始的时间
+let gCommitted = 'none';  // 已确认生效的手势
+let gLostSince = 0;       // 手离开画面的起始时间
+let lastApplyAt = 0;
+
+function resetGestureMachine(now = performance.now()) {
+  gRaw = 'none';
+  gRawSince = now;
+  gCommitted = 'none';
+  gLostSince = 0;
+  lastApplyAt = now;
+  lastGestureUi = 0;
+  thumbConfirmUntil = 0;
+  thumbArmed = true;
+  thumbHoldTime = 0;
+  thumbGapTime = 0;
+}
 
 function gestureErrorMessage(err) {
   const name = (err && err.name) || '';
@@ -983,7 +1072,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=21');
+      const { HandController } = await import('./gestures.js?v=22');
       hand = new HandController({
         video,
         overlay,
@@ -992,6 +1081,7 @@ async function enableGesture() {
           const wasOn = gestureOn;
           gestureOn = false;
           prevGesture = 'none';
+          resetGestureMachine(performance.now());
           cameraBox.hidden = true;
           btnGesture.textContent = '✋ 开启手势';
           btnGesture.classList.remove('on');
@@ -1023,9 +1113,7 @@ async function enableGesture() {
     peaceArmed = true;
     peaceHoldTime = 0;
     peaceGapTime = 0;
-    thumbArmed = true;
-    thumbHoldTime = 0;
-    thumbGapTime = 0;
+    resetGestureMachine(performance.now());
     btnGesture.textContent = '✋ 手势已开启';
     btnGesture.classList.add('on');
     setStatus('把手放进取景框 · 握拳聚树 / 张掌散开 / 捏合照 / 移动手掌转动', { lock: 2200 });
@@ -1048,9 +1136,7 @@ function disableGesture() {
   peaceArmed = true;
   peaceHoldTime = 0;
   peaceGapTime = 0;
-  thumbArmed = true;
-  thumbHoldTime = 0;
-  thumbGapTime = 0;
+  resetGestureMachine(performance.now());
   cameraBox.hidden = true;
   btnGesture.textContent = '✋ 开启手势';
   btnGesture.classList.remove('on');
@@ -1066,68 +1152,96 @@ btnGesture.addEventListener('click', () => {
 function applyGesture(now, dt) {
   if (!hand) return;
   hand.update(now);
-  const state = hand.state;
 
-  // 掌心横向移动 → 旋转（原始画面 x 与镜像预览相反，取负号）
+  // 页面切后台/长时间掉帧后恢复：重新计时，避免回来瞬间触发
+  if (now - lastApplyAt > 400) {
+    if (gCommitted === 'pinch') scene.clearSelection();
+    gCommitted = 'none';
+    gRaw = 'none';
+    gRawSince = now;
+    gLostSince = 0;
+  }
+  lastApplyAt = now;
+
+  const present = hand.present;
+  const raw = present ? hand.state : 'none';
+
+  if (raw !== gRaw) {
+    gRaw = raw;
+    gRawSince = now;
+    if (raw === 'none') gLostSince = now;
+  }
+  if (present) gLostSince = 0;
+  const heldSec = (now - gRawSince) / 1000;
+
+  // 兼容旧调试字段（👍 状态）
+  thumbArmed = gCommitted !== 'thumbsUp';
+  thumbHoldTime = raw === 'thumbsUp' ? Math.min(heldSec, THUMB_HOLD) : 0;
+  thumbGapTime = raw !== 'thumbsUp' ? heldSec : 0;
+
+  // 1) 已确认手势的松开判定（松开时不触发新效果，只做收尾）
+  if (gCommitted !== 'none') {
+    const leaveSec = gCommitted === 'pinch' ? PINCH_RELEASE : GESTURE_RELEASE;
+    const shouldRelease = present
+      ? raw !== gCommitted && heldSec >= leaveSec
+      : gLostSince > 0 && (now - gLostSince) / 1000 >= LOST_RELEASE;
+    if (shouldRelease) {
+      const ended = gCommitted;
+      gCommitted = 'none';
+      if (ended === 'pinch') scene.clearSelection();
+    }
+  }
+
+  // 2) 只有当前原始手势稳定保持够久，才确认并触发一次
+  //    （换手势过程中出现的中间姿势/短暂误判都达不到保持时间，不会触发）
   if (
-    hand.present &&
-    state !== 'pinch' &&
-    state !== 'peace' &&
-    state !== 'thumbsUp' &&
+    present &&
+    raw !== 'none' &&
+    raw !== gCommitted &&
+    heldSec >= (GESTURE_HOLD[raw] || 0.3)
+  ) {
+    const g = raw;
+    if (gCommitted === 'pinch' && g !== 'pinch') scene.clearSelection();
+    gCommitted = g;
+    if (g === 'fist') {
+      scene.setMorph(0);
+      setStatus('✊ 握拳 · 聚成一棵树', { lock: 1400 });
+    } else if (g === 'open') {
+      scene.setMorph(1);
+      setStatus('🖐 张开手掌 · 散成星河', { lock: 1400 });
+    } else if (g === 'pinch') {
+      scene.pickNext();
+      setStatus('🤏 已拿起照片 · 松开手指放回', { lock: 1400 });
+    } else if (g === 'peace') {
+      scene.setPhotoWall(!scene.wallMode);
+      setStatus(
+        scene.wallMode ? '✌️ 比耶 · 照片墙已打开（再比一次收起）' : '✌️ 比耶 · 照片墙已收起',
+        { lock: 1600 }
+      );
+    } else if (g === 'thumbsUp') {
+      thumbConfirmUntil = now + 1400;
+      triggerThumbsUp();
+    }
+  }
+
+  // 3) 转动：只在手势稳定、且不处于确认/切换过程中才响应掌心移动
+  if (
+    present &&
+    heldSec >= 0.12 &&
+    raw === gCommitted &&
+    raw !== 'pinch' &&
+    raw !== 'peace' &&
+    raw !== 'thumbsUp' &&
     hand.prevPalmX !== null
   ) {
     const delta = -hand.deltaX;
     if (Math.abs(delta) < 0.18) scene.addRotation(delta * 4.8);
   }
 
-  // 捏合边缘触发：捏住拿起下一张，松开收回
-  if (state === 'pinch' && prevGesture !== 'pinch') scene.pickNext();
-  else if (state !== 'pinch' && prevGesture === 'pinch') scene.clearSelection();
-
-  // 比耶：连续保持约 0.3 秒才切换一次照片墙，避免识别抖动导致刚打开又关上
-  if (state === 'peace') {
-    peaceGapTime = 0;
-    if (peaceArmed) peaceHoldTime += dt;
-  } else {
-    peaceGapTime += dt;
-    if (peaceGapTime > 0.12) peaceHoldTime = 0;
-    if (!peaceArmed && peaceGapTime >= 0.35) peaceArmed = true;
-  }
-  if (peaceArmed && peaceHoldTime >= 0.3) {
-    peaceArmed = false;
-    peaceHoldTime = 0;
-    scene.setPhotoWall(!scene.wallMode);
-    setStatus(
-      scene.wallMode ? '✌️ 比耶 · 照片墙已打开（再比一次收起）' : '✌️ 比耶 · 照片墙已收起',
-      { lock: 1600 }
-    );
-  }
-
-  // 👍 点赞：稳定保持约 0.18 秒触发一次；已选中视频时直接开始播放
-  if (state === 'thumbsUp') {
-    thumbGapTime = 0;
-    if (thumbArmed) thumbHoldTime += dt;
-  } else {
-    thumbGapTime += dt;
-    if (thumbGapTime > 0.12) thumbHoldTime = 0;
-    if (!thumbArmed && thumbGapTime >= 0.45) thumbArmed = true;
-  }
-  if (thumbArmed && thumbHoldTime >= 0.18) {
-    thumbArmed = false;
-    thumbHoldTime = 0;
-    triggerThumbsUp();
-  }
-
-  if (state === 'fist') {
-    scene.setMorph(0);
-  } else if (state === 'open') {
-    scene.setMorph(1);
-  }
-  prevGesture = state;
-
+  // 4) 摄像头角标 + 状态栏（节流刷新）
   if (now - lastGestureUi > 140) {
     lastGestureUi = now;
-    const gestureBadge = {
+    const badgeMap = {
       fist: '✊ 握拳',
       open: '🖐 张开',
       pinch: '🤏 捏合',
@@ -1135,27 +1249,49 @@ function applyGesture(now, dt) {
       thumbsUp: '👍 点赞',
     };
     if (cameraTag) {
-      cameraTag.textContent = hand.present ? gestureBadge[state] || '✋ 识别中' : '把手放进取景框';
+      if (!present) cameraTag.textContent = '把手放进取景框';
+      else if (raw === 'thumbsUp') {
+        cameraTag.textContent =
+          gCommitted === 'thumbsUp'
+            ? '👍 已确认'
+            : `👍 保持 ${Math.min(heldSec, THUMB_HOLD).toFixed(1)}/${THUMB_HOLD}s`;
+      } else if (raw !== 'none' && raw !== gCommitted) {
+        cameraTag.textContent = `${badgeMap[raw] || '✋'} 确认中…`;
+      } else {
+        cameraTag.textContent = badgeMap[raw] || '✋ 识别中';
+      }
     }
     if (now < statusLockUntil) return;
-    if (!hand.present) {
+    if (!present) {
       setStatus('把手放进取景框里，手心对着摄像头');
-    } else if (state === 'pinch') {
+    } else if (raw !== 'none' && raw !== gCommitted) {
+      if (raw === 'thumbsUp') {
+        setStatus(
+          `👍 保持 ${Math.min(heldSec, THUMB_HOLD).toFixed(1)}/${THUMB_HOLD} 秒，保持住才触发`
+        );
+      } else {
+        setStatus(`正在确认 ${CONFIRM_HINT[raw] || '手势'}… 保持一下才触发`);
+      }
+    } else if (raw === 'pinch') {
       setStatus('🤏 已拿起照片 · 松开手指放回树上');
-    } else if (state === 'fist') {
+    } else if (raw === 'fist') {
       setStatus('✊ 握拳 · 聚成一棵树');
-    } else if (state === 'open') {
+    } else if (raw === 'open') {
       setStatus('🖐 张开手掌 · 散成星河');
-    } else if (state === 'peace') {
+    } else if (raw === 'peace') {
       setStatus(scene.wallMode ? '✌️ 照片墙已打开 · 再比一次收起' : '✌️ 比耶 · 照片墙');
-    } else if (state === 'thumbsUp') {
-      setStatus(
-        scene.selected && scene.selected.isVideo
-          ? '👍 点赞 · 播放视频'
-          : '👍 先点开一个视频，再比 👍 直接播放'
-      );
+    } else if (raw === 'thumbsUp') {
+      if (scene.selected && scene.selected.isVideo) {
+        setStatus(
+          gCommitted === 'thumbsUp'
+            ? '👍 已确认 · 播放视频'
+            : `👍 保持 ${THUMB_HOLD} 秒，保持住即播放视频`
+        );
+      } else {
+        setStatus(`👍 先点开一个视频，再比 👍 保持 ${THUMB_HOLD} 秒播放`);
+      }
     } else {
-      setStatus('✋ 移动手掌转动 · 握拳聚树 / 张掌散开 / 捏合照 / 👍 播视频');
+      setStatus('✋ 移动手掌转动 · 握拳聚树 / 张掌散开 / 捏合照 / 比耶照片墙 / 👍 播视频');
     }
   }
 }
@@ -1622,7 +1758,17 @@ function frame(now) {
 if (new URLSearchParams(location.search).has('debug')) window.__ctScene = scene;
 if (new URLSearchParams(location.search).has('debug')) window.__ctFireworks = fireworks;
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ctVideo = { triggerThumbsUp, syncInlineVideo, handlePhotoClick };
+  window.__ctVideo = {
+    triggerThumbsUp,
+    syncInlineVideo,
+    handlePhotoClick,
+    thumbState: () => ({
+      armed: thumbArmed,
+      hold: thumbHoldTime,
+      gap: thumbGapTime,
+      confirmUntil: thumbConfirmUntil,
+    }),
+  };
 }
 if (new URLSearchParams(location.search).has('debug')) window.__ctGestureCache = gestureCacheDebug;
 

@@ -627,6 +627,37 @@ body.ui-hidden .wechat-tip {
   touch-action: manipulation;
 }
 
+.inline-video-play {
+  position: absolute;
+  left: 50%;
+  top: 40.7%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  width: clamp(38px, 15%, 58px);
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(8, 10, 24, 0.62);
+  color: #fff;
+  font: 700 clamp(14px, 5.5vmin, 20px)/1 system-ui, -apple-system, "PingFang SC", sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+
+.inline-video-play[hidden] {
+  display: none;
+}
+
+.inline-video-play:active {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+
 /* ---------- 祝福语输入弹窗 ---------- */
 .wish-modal {
   position: fixed;

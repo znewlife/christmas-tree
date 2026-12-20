@@ -355,21 +355,35 @@ export class HandController {
     // 食指指尖要伸到食指指根之外才算捏合，避免握拳时拇指食指贴近误判
     const indexOut = d(8, 0) > d(5, 0) * 0.94;
 
-    // 竖大拇指 👍：四指收拢、拇指伸直朝上，且远离食指根部（区别于握拳）
+    // 竖大拇指 👍：四指收拢（对食指做一点弯曲容差）、拇指伸直并与手掌方向大致一致且朝上，
+    // 同时远离食指根部（区别于握拳）；用相对方向判断，手稍微歪一点也能识别
     const thumbCurl = angleAt(pts[2], pts[3], pts[4]);
     const thumbTipUp = (pts[2].y - pts[4].y) / scale;
     const thumbAboveWrist = (pts[0].y - pts[4].y) / scale;
     const thumbAway = d(4, 5) / scale;
     const thumbSpan = d(4, 17) / scale;
+    const thumbLen = d(2, 4) / scale;
+    const fingersCurled = curl.map((deg) => deg < 150);
+    const thumbsUpFingers =
+      fingersCurled[0] &&
+      (Number(fingersCurled[1]) + Number(fingersCurled[2]) + Number(fingersCurled[3]) >= 2);
+    const palmX = pts[9].x - pts[0].x;
+    const palmY = pts[9].y - pts[0].y;
+    const thumbX = pts[4].x - pts[2].x;
+    const thumbY = pts[4].y - pts[2].y;
+    const thumbAlign =
+      (palmX * thumbX + palmY * thumbY) /
+      ((Math.hypot(palmX, palmY) || 1) * (Math.hypot(thumbX, thumbY) || 1));
     const thumbsUp =
       !peace &&
-      extended <= 1 &&
-      !extArr[0] &&
-      thumbCurl > 135 &&
-      thumbTipUp > 0.3 &&
-      thumbAboveWrist > 0.9 &&
-      thumbAway > 0.55 &&
-      thumbSpan > 0.8 &&
+      thumbsUpFingers &&
+      thumbCurl > 125 &&
+      thumbLen > 0.5 &&
+      thumbTipUp > 0.22 &&
+      thumbAboveWrist > 0.7 &&
+      thumbAway > 0.45 &&
+      thumbSpan > 0.65 &&
+      thumbAlign > 0.35 &&
       !(thumbIndex < 0.4 && indexOut);
 
     // 捏合滞回
@@ -411,6 +425,8 @@ export class HandController {
       extended,
       thumbCurl: Math.round(thumbCurl),
       thumbTipUp: +thumbTipUp.toFixed(2),
+      thumbAlign: +thumbAlign.toFixed(2),
+      thumbLen: +thumbLen.toFixed(2),
     };
     this.confidence = 1;
   }
