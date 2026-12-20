@@ -1,6 +1,6 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=16';
-import { Fireworks } from './fireworks.js?v=16';
+import { TreeScene, THEMES } from './tree-scene.js?v=17';
+import { Fireworks } from './fireworks.js?v=17';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -846,7 +846,7 @@ async function enableGesture() {
   cameraBox.hidden = false;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=16');
+      const { HandController } = await import('./gestures.js?v=17');
       hand = new HandController({ video, overlay });
       if (new URLSearchParams(location.search).has('debug')) window.__ctHand = hand;
     }

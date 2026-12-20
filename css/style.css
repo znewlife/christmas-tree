@@ -40,17 +40,26 @@ body {
 body.theme-starry,
 body.theme-ice {
   background:
-    radial-gradient(ellipse 90% 72% at 50% 34%, #23244f 0%, #0b0d22 48%, #04050c 100%);
+    radial-gradient(ellipse 70% 55% at 16% 16%, rgba(90, 170, 255, 0.36), transparent 62%),
+    radial-gradient(68% 58% at 84% 14%, rgba(140, 96, 255, 0.42), transparent 64%),
+    radial-gradient(75% 50% at 50% 102%, rgba(255, 130, 200, 0.16), transparent 68%),
+    radial-gradient(ellipse 95% 80% at 50% 36%, #1d2254 0%, #0b0d22 50%, #04050c 100%);
 }
 
 body.theme-rose {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 38%, #3a1b3d 0%, #1a0f26 48%, #07050c 100%);
+    radial-gradient(ellipse 68% 55% at 18% 16%, rgba(255, 110, 170, 0.30), transparent 62%),
+    radial-gradient(68% 58% at 82% 14%, rgba(170, 100, 255, 0.38), transparent 64%),
+    radial-gradient(75% 50% at 50% 102%, rgba(255, 170, 120, 0.16), transparent 68%),
+    radial-gradient(ellipse 95% 80% at 50% 36%, #361a3b 0%, #180e24 50%, #07050c 100%);
 }
 
 body.theme-emerald {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 38%, #162a45 0%, #0a1226 48%, #04070f 100%);
+    radial-gradient(ellipse 68% 55% at 18% 16%, rgba(60, 220, 170, 0.25), transparent 62%),
+    radial-gradient(68% 58% at 82% 14%, rgba(80, 150, 255, 0.32), transparent 64%),
+    radial-gradient(75% 50% at 50% 102%, rgba(255, 200, 120, 0.12), transparent 68%),
+    radial-gradient(ellipse 95% 80% at 50% 36%, #13283f 0%, #0a1226 50%, #04070f 100%);
 }
 
 /* ---------- 微信内置浏览器提示 ---------- */
@@ -133,7 +142,7 @@ body.theme-emerald {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgba(2, 3, 10, 0.55) 100%);
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 60%, rgba(2, 3, 10, 0.42) 100%);
   z-index: 1;
 }
 

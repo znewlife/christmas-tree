@@ -1,5 +1,5 @@
 // 3D 粒子圣诞树 + 照片挂树场景（Three.js）
-import * as THREE from '../vendor/three.module.min.js?v=16';
+import * as THREE from '../vendor/three.module.min.js?v=17';
 
 // 主题：粒子配色 / 树顶星 / 柔光 / 背景 / 极光 / UI 强调色
 // 每个主题 6 个颜色角色：0-2 树体主色（暗→亮），3 螺旋光带/彩灯，4 白色亮点，5 暖色点缀
@@ -21,6 +21,7 @@ export const THEMES = {
     snow: 0xe4efff,
     dust: [0xcfe4ff],
     aurora: [0x5b9bff, 0x7ae2ff, 0x6f8cff],
+    nebula: [0x6a4dff, 0x3f7cff, 0xb055ff, 0x56d5ff, 0xff7ab8],
     bg: ['#1b1d46', '#0b0c1f', '#05050c'],
     css: { gold: '#d9e3ff', goldStrong: '#8fb7ff' },
   },
@@ -40,6 +41,7 @@ export const THEMES = {
     snow: 0xffe9f2,
     dust: [0xffd9ec],
     aurora: [0xff5b9d, 0xff9ecb, 0x9a5bff],
+    nebula: [0xff5b9d, 0xc85bff, 0xff9ecb, 0xffc07a, 0x8f6bff],
     bg: ['#3a1b3d', '#1a0f26', '#07050c'],
     css: { gold: '#ffd0e2', goldStrong: '#ffa8c8' },
   },
@@ -59,6 +61,7 @@ export const THEMES = {
     snow: 0xe6efff,
     dust: [0xffe6b0],
     aurora: [0x1fd18a, 0x4fe6c0, 0x2f7cff],
+    nebula: [0x1fd18a, 0x2f9cff, 0x7affc8, 0xffd67a, 0x4fe6c0],
     bg: ['#16233f', '#0a1226', '#04070f'],
     css: { gold: '#ffd98c', goldStrong: '#ffbe5c' },
   },
@@ -117,6 +120,66 @@ function makeAuroraTexture(intensity = 1) {
   vg.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = vg;
   g.fillRect(0, 0, 256, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeNebulaTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'lighter';
+  // 由多团柔光叠加成的云状星云
+  const blobs = [
+    [0.50, 0.50, 0.46, 0.34],
+    [0.36, 0.42, 0.28, 0.30],
+    [0.64, 0.56, 0.30, 0.28],
+    [0.46, 0.66, 0.24, 0.24],
+    [0.60, 0.34, 0.22, 0.22],
+    [0.52, 0.48, 0.20, 0.30],
+  ];
+  for (const [px, py, pr, a] of blobs) {
+    const grad = g.createRadialGradient(256 * px, 256 * py, 0, 256 * px, 256 * py, 256 * pr);
+    grad.addColorStop(0, `rgba(255,255,255,${a})`);
+    grad.addColorStop(0.55, `rgba(255,255,255,${a * 0.35})`);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+  }
+  // 边缘渐隐，避免方形硬边
+  g.globalCompositeOperation = 'destination-in';
+  const fade = g.createRadialGradient(128, 128, 40, 128, 128, 128);
+  fade.addColorStop(0, 'rgba(255,255,255,1)');
+  fade.addColorStop(0.72, 'rgba(255,255,255,0.85)');
+  fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeStreakTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 32;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.72, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.94, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 32);
+  g.globalCompositeOperation = 'destination-in';
+  const vg = g.createLinearGradient(0, 0, 0, 32);
+  vg.addColorStop(0, 'rgba(255,255,255,0)');
+  vg.addColorStop(0.45, 'rgba(255,255,255,0.9)');
+  vg.addColorStop(0.55, 'rgba(255,255,255,0.9)');
+  vg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, 256, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -266,8 +329,11 @@ export class TreeScene {
     this._buildStars();
     this._buildSnow();
     this._buildExtras();
+    this._buildDreamBackground();
     this._buildAurora();
     this._buildDust();
+    this._buildBokeh();
+    this._buildShootingStars();
     this.setTheme('starry');
     this._bindResize();
     this.resize();
@@ -655,7 +721,29 @@ export class TreeScene {
     if (this.auroraSprites) {
       const aur = theme.aurora || [0x3f7cff, 0x53c9ff, 0x6a4dff];
       for (const sp of this.auroraSprites) {
-        sp.material.color.setHex(aur[sp.userData.slot] || aur[0]);
+        sp.material.color.setHex(aur[sp.userData.slot % aur.length] || aur[0]);
+      }
+    }
+    if (this.nebulaSprites) {
+      const neb = theme.nebula || [0x6a4dff, 0x3f7cff, 0xb055ff, 0x56d5ff, 0xff7ab8];
+      for (const sp of this.nebulaSprites) {
+        sp.material.color.setHex(neb[sp.userData.slot % neb.length] || neb[0]);
+      }
+    }
+    if (this.bokeh) {
+      const bc = this.bokeh.geometry.attributes.color;
+      const barr = bc.array;
+      for (let i = 0; i < this.bokehData.length; i++) {
+        const c = theme.palette[this.bokehData[i].role] || theme.palette[4];
+        barr[i * 3] = c[0];
+        barr[i * 3 + 1] = c[1];
+        barr[i * 3 + 2] = c[2];
+      }
+      bc.needsUpdate = true;
+    }
+    if (this.shootingStars) {
+      for (const ss of this.shootingStars) {
+        ss.material.color.setHex(theme.star || 0xffffff);
       }
     }
     if (this.dust) {
@@ -668,6 +756,130 @@ export class TreeScene {
         darr[i * 3 + 2] = c[2];
       }
       dc.needsUpdate = true;
+    }
+  }
+
+  // 星云团 + 银河光带：铺在极光和星空后面的大块柔和晕光
+  _buildDreamBackground() {
+    const tex = makeNebulaTexture();
+    const group = new THREE.Group();
+    const defs = [
+      { x: -4.4, y: 2.8, z: -16, sx: 13, sy: 10, slot: 0, op: 0.30, phase: 0.2, speed: 0.05, rot: 0.30 },
+      { x: 4.6, y: 1.4, z: -17, sx: 14, sy: 11, slot: 2, op: 0.28, phase: 2.1, speed: 0.04, rot: -0.42 },
+      { x: 0.5, y: -1.8, z: -15, sx: 12, sy: 9, slot: 1, op: 0.22, phase: 4.2, speed: 0.06, rot: 0.12 },
+      { x: 6.3, y: 4.5, z: -18, sx: 10, sy: 8, slot: 3, op: 0.20, phase: 1.2, speed: 0.045, rot: -0.2 },
+      { x: -6.2, y: 4.3, z: -18, sx: 10, sy: 8, slot: 4, op: 0.18, phase: 3.4, speed: 0.05, rot: 0.24 },
+      // 银河光带（拉长旋转的星云团）
+      { x: 0.4, y: 2.6, z: -19, sx: 24, sy: 5.2, slot: 1, op: 0.20, phase: 5.0, speed: 0.03, rot: 0.52, band: true },
+      { x: -1.2, y: 1.4, z: -19.5, sx: 20, sy: 4.2, slot: 2, op: 0.16, phase: 0.9, speed: 0.026, rot: 0.6, band: true },
+    ];
+    this.nebulaSprites = [];
+    for (const d of defs) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        color: 0x6a4dff,
+        transparent: true,
+        opacity: d.op,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+        rotation: d.rot,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(d.x, d.y, d.z);
+      sp.scale.set(d.sx, d.sy, 1);
+      sp.renderOrder = -2;
+      sp.userData = {
+        baseX: d.x,
+        baseY: d.y,
+        baseOp: d.op,
+        baseRot: d.rot,
+        phase: d.phase,
+        speed: d.speed,
+        slot: d.slot,
+        band: !!d.band,
+      };
+      group.add(sp);
+      this.nebulaSprites.push(sp);
+    }
+    this.bgGroup = group;
+    this.scene.add(group);
+  }
+
+  // 大颗虚化光斑（散景），增加景深与梦幻感
+  _buildBokeh() {
+    const count = this.lowPower ? 42 : 72;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const data = [];
+    const roles = [3, 4, 5, 1, 3, 4];
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      pos[i3] = rand(-10, 10);
+      pos[i3 + 1] = rand(-5, 9);
+      pos[i3 + 2] = rand(-8, 1);
+      data.push({
+        v: rand(0.03, 0.11),
+        phase: rand(0, TAU),
+        amp: rand(0.6, 1.6),
+        x: pos[i3],
+        role: roles[i % roles.length],
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 1.05,
+      map: makeSoftDotTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.17,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    const bokeh = new THREE.Points(geo, mat);
+    bokeh.frustumCulled = false;
+    bokeh.renderOrder = 0;
+    this.bokeh = bokeh;
+    this.bokehData = data;
+    this.scene.add(bokeh);
+  }
+
+  // 偶尔划过的流星
+  _buildShootingStars() {
+    const tex = makeStreakTexture();
+    this.shootingStars = [];
+    this.shootingStarStates = [];
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        color: 0xe6f0ff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(0, 0, -13);
+      sp.scale.set(2.2, 0.24, 1);
+      sp.renderOrder = 0;
+      sp.visible = false;
+      this.scene.add(sp);
+      this.shootingStars.push(sp);
+      this.shootingStarStates.push({
+        active: false,
+        nextAt: 2.5 + i * 5.5 + rand(0, 2.5),
+        t: 0,
+        dur: 1,
+        x0: 0,
+        y0: 0,
+        x1: 0,
+        y1: 0,
+      });
     }
   }
 
@@ -785,6 +997,9 @@ export class TreeScene {
     }
     if (this.auroraGroup) {
       this.auroraGroup.scale.x = aspect < 1 ? Math.max(0.62, aspect / 1.12) : 1;
+    }
+    if (this.bgGroup) {
+      this.bgGroup.scale.x = aspect < 1 ? Math.max(0.68, aspect / 1.04) : 1;
     }
   }
 
@@ -922,6 +1137,68 @@ export class TreeScene {
 
       // 背景星星缓慢转动
       this.stars.rotation.y = this.time * 0.012;
+
+      // 星云团 / 银河缓慢漂移、呼吸
+      if (this.nebulaSprites) {
+        for (const sp of this.nebulaSprites) {
+          const u = sp.userData;
+          sp.position.x = u.baseX + Math.sin(this.time * u.speed + u.phase) * (u.band ? 0.5 : 0.9);
+          sp.position.y = u.baseY + Math.cos(this.time * u.speed * 0.8 + u.phase) * 0.45;
+          sp.material.opacity = u.baseOp * (0.72 + 0.28 * Math.sin(this.time * 0.32 + u.phase));
+          sp.material.rotation = u.baseRot + Math.sin(this.time * 0.16 + u.phase) * (u.band ? 0.05 : 0.1);
+        }
+      }
+
+      // 大颗虚化光斑缓慢上浮
+      if (this.bokeh) {
+        const bp = this.bokeh.geometry.attributes.position;
+        for (let i = 0; i < this.bokehData.length; i++) {
+          const d = this.bokehData[i];
+          let y = bp.getY(i) + d.v * dt;
+          if (y > 9.5) {
+            y = -5.2;
+            d.x = rand(-10, 10);
+            bp.setZ(i, rand(-8, 1));
+          }
+          bp.setX(i, d.x + Math.sin(this.time * 0.22 + d.phase) * d.amp);
+          bp.setY(i, y);
+        }
+        bp.needsUpdate = true;
+      }
+
+      // 流星：偶尔划过
+      if (this.shootingStars) {
+        for (let i = 0; i < this.shootingStars.length; i++) {
+          const sp = this.shootingStars[i];
+          const st = this.shootingStarStates[i];
+          if (!st.active) {
+            if (this.time >= st.nextAt) {
+              st.active = true;
+              st.t = 0;
+              st.dur = rand(0.9, 1.4);
+              st.x0 = rand(-8.5, -1);
+              st.y0 = rand(3.5, 6.5);
+              st.x1 = st.x0 + rand(9, 14);
+              st.y1 = st.y0 - rand(3.5, 5.5);
+              sp.visible = true;
+            }
+          } else {
+            st.t += dt;
+            const p = Math.min(1, st.t / st.dur);
+            const e = p * p * (3 - 2 * p);
+            sp.position.x = st.x0 + (st.x1 - st.x0) * e;
+            sp.position.y = st.y0 + (st.y1 - st.y0) * e;
+            sp.material.rotation = Math.atan2(st.y1 - st.y0, st.x1 - st.x0);
+            sp.material.opacity = Math.sin(Math.PI * p) * 0.85;
+            sp.scale.set(2.6, 0.22, 1);
+            if (p >= 1) {
+              st.active = false;
+              sp.visible = false;
+              st.nextAt = this.time + rand(7, 14);
+            }
+          }
+        }
+      }
 
       // 极光帘幕缓慢漂移 / 呼吸
       if (this.auroraSprites) {
