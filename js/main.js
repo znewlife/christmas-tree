@@ -1,6 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=20';
-import { Fireworks } from './fireworks.js?v=20';
+import { TreeScene, THEMES } from './tree-scene.js?v=21';
+import { Fireworks } from './fireworks.js?v=21';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=21';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -29,9 +30,10 @@ const shotImage = $('#shotImage');
 const shotDownload = $('#shotDownload');
 const hintToast = $('#hintToast');
 const cameraTag = $('#cameraTag');
-const videoPlayBtn = $('#videoPlayBtn');
-const videoModal = $('#videoModal');
-const videoPlayer = $('#videoPlayer');
+const inlineVideoWrap = $('#inlineVideoWrap');
+const inlineVideo = $('#inlineVideo');
+const inlineVideoClose = $('#inlineVideoClose');
+const inlineVideoCaption = $('#inlineVideoCaption');
 const wishLine = $('#wishLine');
 const wishText = $('#wishText');
 const wishModal = $('#wishModal');
@@ -623,39 +625,157 @@ async function fileToVideoItem(file) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 视频播放弹窗                                                        */
+/* 视频：选中后在卡片位置直接播放（不弹全屏）；👍 手势也能触发          */
 /* ------------------------------------------------------------------ */
-function openVideoModal(src) {
-  if (!src) return;
-  videoPlayer.src = src;
-  videoPlayer.currentTime = 0;
-  videoPlayer.muted = false;
-  videoModal.hidden = false;
-  const p = videoPlayer.play();
-  if (p && p.catch) p.catch(() => {});
-}
+let inlineVideoPhoto = null;
 
-function closeVideoModal() {
+function teardownInlineVideo() {
+  if (!inlineVideoPhoto) return;
+  inlineVideoPhoto = null;
   try {
-    videoPlayer.pause();
+    inlineVideo.pause();
   } catch (err) {
     /* ignore */
   }
-  videoPlayer.removeAttribute('src');
+  inlineVideo.removeAttribute('src');
+  inlineVideo.removeAttribute('poster');
   try {
-    videoPlayer.load();
+    inlineVideo.load();
   } catch (err) {
     /* ignore */
   }
-  videoModal.hidden = true;
+  inlineVideoWrap.hidden = true;
+  scene.setInlineVideoActive(false);
 }
 
-videoPlayBtn.addEventListener('click', () => {
-  if (scene.selected && scene.selected.isVideo) openVideoModal(scene.selected.videoSrc);
+function playInlineVideo() {
+  if (!inlineVideoPhoto) return;
+  try {
+    if (inlineVideo.ended) inlineVideo.currentTime = 0;
+  } catch (err) {
+    /* ignore */
+  }
+  inlineVideo.muted = false;
+  const p = inlineVideo.play();
+  if (p && p.catch) {
+    p.catch(() => {
+      // 手势触发时没有浏览器用户手势，可能被自动播放策略拦截
+      setStatus('浏览器需要点一下视频画面才能播放，点一下即可', { lock: 3500 });
+    });
+  }
+}
+
+function syncInlineVideo({ autoplay = false } = {}) {
+  const p = scene.selected;
+  const wanted = !!(p && p.isVideo);
+  if (!wanted) {
+    teardownInlineVideo();
+    return;
+  }
+  if (inlineVideoPhoto !== p) {
+    if (inlineVideoPhoto) {
+      try {
+        inlineVideo.pause();
+      } catch (err) {
+        /* ignore */
+      }
+    }
+    inlineVideoPhoto = p;
+    try {
+      inlineVideo.pause();
+    } catch (err) {
+      /* ignore */
+    }
+    inlineVideo.muted = false;
+    inlineVideo.src = p.videoSrc;
+    inlineVideo.poster = p.url || '';
+    inlineVideo.load();
+    inlineVideoWrap.hidden = false;
+    scene.setInlineVideoActive(true);
+  }
+  const rect = scene.selectedScreenRect();
+  if (rect) {
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const margin = 12;
+    let bottomLimit = vh - margin;
+    let rightLimit = vw - margin;
+    const guide = document.querySelector('.guide');
+    if (guide) {
+      const gr = guide.getBoundingClientRect();
+      if (gr.height > 0) {
+        // 底部横排玩法面板：尽量把视频放在面板上方；右侧玩法面板：让出右侧
+        if (gr.top > vh * 0.4 && gr.left < vw * 0.4 && gr.right > vw * 0.6) {
+          const candidate = Math.min(bottomLimit, gr.top - 8);
+          if (candidate - margin >= 200) bottomLimit = candidate;
+        } else if (gr.left > vw * 0.55) {
+          rightLimit = Math.min(rightLimit, gr.left - 8);
+        }
+      }
+    }
+    const maxW = Math.max(120, rightLimit - margin);
+    const topMargin = Math.min(110, vh * 0.12);
+    const maxH = Math.min(Math.max(160, bottomLimit - topMargin), vh * 0.6);
+    const fit = Math.min(1, maxW / rect.width, maxH / rect.height);
+    const w = rect.width * fit;
+    const h = rect.height * fit;
+    let left = rect.x + (rect.width - w) / 2;
+    let top = rect.y + (rect.height - h) / 2;
+    left = Math.max(margin, Math.min(vw - margin - w, left));
+    top = Math.max(topMargin, Math.min(vh - margin - h, top));
+    if (top + h > bottomLimit) top = Math.max(topMargin, bottomLimit - h);
+    inlineVideoWrap.style.left = `${left.toFixed(1)}px`;
+    inlineVideoWrap.style.top = `${top.toFixed(1)}px`;
+    inlineVideoWrap.style.width = `${w.toFixed(1)}px`;
+    inlineVideoWrap.style.height = `${h.toFixed(1)}px`;
+    if (inlineVideoCaption) {
+      inlineVideoCaption.style.fontSize = `${Math.max(9, w * 0.045).toFixed(1)}px`;
+    }
+  }
+  if (autoplay) playInlineVideo();
+}
+
+function handlePhotoClick(idx) {
+  const cur = scene.photos.indexOf(scene.selected);
+  const p = scene.photos[idx];
+  if (cur === idx) {
+    if (p && p.isVideo) {
+      // 再次点击已选中的视频：暂停 / 继续
+      if (inlineVideoPhoto === p && !inlineVideo.paused) inlineVideo.pause();
+      else playInlineVideo();
+      return;
+    }
+    scene.clearSelection();
+    syncInlineVideo();
+    return;
+  }
+  scene.selectIndex(idx);
+  syncInlineVideo({ autoplay: !!(p && p.isVideo) });
+}
+
+function triggerThumbsUp() {
+  const p = scene.selected;
+  if (p && p.isVideo) {
+    syncInlineVideo({ autoplay: true });
+    setStatus('👍 点赞 · 视频直接播放', { lock: 1800 });
+  } else {
+    setStatus('👍 先点开一个视频，再比 👍 直接播放', { lock: 2200 });
+  }
+}
+
+inlineVideo.addEventListener('play', () => {
+  setStatus('▶ 视频正在播放', { lock: 1600 });
 });
-$('#videoClose').addEventListener('click', closeVideoModal);
-videoModal.addEventListener('click', (e) => {
-  if (e.target === videoModal) closeVideoModal();
+inlineVideoClose.addEventListener('click', (e) => {
+  e.stopPropagation();
+  scene.clearSelection();
+  syncInlineVideo();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && inlineVideoPhoto) {
+    scene.clearSelection();
+    syncInlineVideo();
+  }
 });
 
 btnUpload.addEventListener('click', () => fileInput.click());
@@ -791,16 +911,10 @@ function endDrag(e) {
     }
     const idx = scene.pickAt(e.clientX, e.clientY, lowPower ? 58 : 66);
     if (idx >= 0) {
-      const cur = scene.photos.indexOf(scene.selected);
-      if (cur === idx) {
-        const p = scene.photos[idx];
-        if (p && p.isVideo) openVideoModal(p.videoSrc);
-        else scene.clearSelection();
-      } else {
-        scene.selectIndex(idx);
-      }
+      handlePhotoClick(idx);
     } else if (scene.selected) {
       scene.clearSelection();
+      syncInlineVideo();
     }
   }
 }
@@ -819,6 +933,9 @@ let lastGestureUi = 0;
 let peaceArmed = true;   // 比耶手势需要稳定保持一小段时间才触发，避免抖动
 let peaceHoldTime = 0;
 let peaceGapTime = 0;
+let thumbArmed = true;   // 👍 点赞手势同样需要短暂保持并防连发
+let thumbHoldTime = 0;
+let thumbGapTime = 0;
 
 function gestureErrorMessage(err) {
   const name = (err && err.name) || '';
@@ -866,7 +983,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=20');
+      const { HandController } = await import('./gestures.js?v=21');
       hand = new HandController({
         video,
         overlay,
@@ -906,6 +1023,9 @@ async function enableGesture() {
     peaceArmed = true;
     peaceHoldTime = 0;
     peaceGapTime = 0;
+    thumbArmed = true;
+    thumbHoldTime = 0;
+    thumbGapTime = 0;
     btnGesture.textContent = '✋ 手势已开启';
     btnGesture.classList.add('on');
     setStatus('把手放进取景框 · 握拳聚树 / 张掌散开 / 捏合照 / 移动手掌转动', { lock: 2200 });
@@ -928,6 +1048,9 @@ function disableGesture() {
   peaceArmed = true;
   peaceHoldTime = 0;
   peaceGapTime = 0;
+  thumbArmed = true;
+  thumbHoldTime = 0;
+  thumbGapTime = 0;
   cameraBox.hidden = true;
   btnGesture.textContent = '✋ 开启手势';
   btnGesture.classList.remove('on');
@@ -946,7 +1069,13 @@ function applyGesture(now, dt) {
   const state = hand.state;
 
   // 掌心横向移动 → 旋转（原始画面 x 与镜像预览相反，取负号）
-  if (hand.present && state !== 'pinch' && state !== 'peace' && hand.prevPalmX !== null) {
+  if (
+    hand.present &&
+    state !== 'pinch' &&
+    state !== 'peace' &&
+    state !== 'thumbsUp' &&
+    hand.prevPalmX !== null
+  ) {
     const delta = -hand.deltaX;
     if (Math.abs(delta) < 0.18) scene.addRotation(delta * 4.8);
   }
@@ -974,6 +1103,21 @@ function applyGesture(now, dt) {
     );
   }
 
+  // 👍 点赞：稳定保持约 0.18 秒触发一次；已选中视频时直接开始播放
+  if (state === 'thumbsUp') {
+    thumbGapTime = 0;
+    if (thumbArmed) thumbHoldTime += dt;
+  } else {
+    thumbGapTime += dt;
+    if (thumbGapTime > 0.12) thumbHoldTime = 0;
+    if (!thumbArmed && thumbGapTime >= 0.45) thumbArmed = true;
+  }
+  if (thumbArmed && thumbHoldTime >= 0.18) {
+    thumbArmed = false;
+    thumbHoldTime = 0;
+    triggerThumbsUp();
+  }
+
   if (state === 'fist') {
     scene.setMorph(0);
   } else if (state === 'open') {
@@ -983,7 +1127,13 @@ function applyGesture(now, dt) {
 
   if (now - lastGestureUi > 140) {
     lastGestureUi = now;
-    const gestureBadge = { fist: '✊ 握拳', open: '🖐 张开', pinch: '🤏 捏合', peace: '✌️ 比耶' };
+    const gestureBadge = {
+      fist: '✊ 握拳',
+      open: '🖐 张开',
+      pinch: '🤏 捏合',
+      peace: '✌️ 比耶',
+      thumbsUp: '👍 点赞',
+    };
     if (cameraTag) {
       cameraTag.textContent = hand.present ? gestureBadge[state] || '✋ 识别中' : '把手放进取景框';
     }
@@ -998,8 +1148,14 @@ function applyGesture(now, dt) {
       setStatus('🖐 张开手掌 · 散成星河');
     } else if (state === 'peace') {
       setStatus(scene.wallMode ? '✌️ 照片墙已打开 · 再比一次收起' : '✌️ 比耶 · 照片墙');
+    } else if (state === 'thumbsUp') {
+      setStatus(
+        scene.selected && scene.selected.isVideo
+          ? '👍 点赞 · 播放视频'
+          : '👍 先点开一个视频，再比 👍 直接播放'
+      );
     } else {
-      setStatus('✋ 移动手掌转动 · 握拳聚树 / 张掌散开 / 捏合照');
+      setStatus('✋ 移动手掌转动 · 握拳聚树 / 张掌散开 / 捏合照 / 👍 播视频');
     }
   }
 }
@@ -1457,16 +1613,7 @@ function frame(now) {
 
   scene.update(dt);
   updateMorphUI();
-  updateVideoButton();
-}
-
-let videoBtnVisible = false;
-
-function updateVideoButton() {
-  const show = !!(scene.selected && scene.selected.isVideo && !uiHidden && videoModal.hidden);
-  if (show === videoBtnVisible) return;
-  videoBtnVisible = show;
-  videoPlayBtn.hidden = !show;
+  syncInlineVideo();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1474,9 +1621,14 @@ function updateVideoButton() {
 /* ------------------------------------------------------------------ */
 if (new URLSearchParams(location.search).has('debug')) window.__ctScene = scene;
 if (new URLSearchParams(location.search).has('debug')) window.__ctFireworks = fireworks;
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__ctVideo = { triggerThumbsUp, syncInlineVideo, handlePhotoClick };
+}
+if (new URLSearchParams(location.search).has('debug')) window.__ctGestureCache = gestureCacheDebug;
 
 applyTheme(loadTheme(), { save: false });
 renderWish(loadWish(), false);
+initGestureCache();
 if (isWeChat) {
   $('#wechatTip').hidden = false;
   document.body.classList.add('has-wechat-tip');

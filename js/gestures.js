@@ -1,7 +1,8 @@
 // 摄像头 + MediaPipe HandLandmarker 手势识别（全部在浏览器本地运行）
 import { FilesetResolver, HandLandmarker } from '../vendor/mediapipe/vision_bundle.mjs';
 
-const WASM_URL = new URL('../vendor/mediapipe/wasm/', import.meta.url).href;
+// FilesetResolver 会拼成 `${WASM_URL}/vision_wasm_internal.js`，不能带末尾斜杠
+const WASM_URL = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL_URL = new URL('../assets/hand_landmarker.task', import.meta.url).href;
 
 const DEFAULT_ASPECT = 4 / 3;
@@ -113,7 +114,7 @@ export class HandController {
     this.lastSeenAt = 0;
 
     // 对外的识别状态
-    this.state = 'none';       // none | fist | open | pinch | peace
+    this.state = 'none';       // none | fist | open | pinch | peace | thumbsUp
     this.present = false;
     this.palmX = 0.5;          // 平滑后的掌心 x（原始视频坐标）
     this.palmY = 0.5;
@@ -354,6 +355,23 @@ export class HandController {
     // 食指指尖要伸到食指指根之外才算捏合，避免握拳时拇指食指贴近误判
     const indexOut = d(8, 0) > d(5, 0) * 0.94;
 
+    // 竖大拇指 👍：四指收拢、拇指伸直朝上，且远离食指根部（区别于握拳）
+    const thumbCurl = angleAt(pts[2], pts[3], pts[4]);
+    const thumbTipUp = (pts[2].y - pts[4].y) / scale;
+    const thumbAboveWrist = (pts[0].y - pts[4].y) / scale;
+    const thumbAway = d(4, 5) / scale;
+    const thumbSpan = d(4, 17) / scale;
+    const thumbsUp =
+      !peace &&
+      extended <= 1 &&
+      !extArr[0] &&
+      thumbCurl > 135 &&
+      thumbTipUp > 0.3 &&
+      thumbAboveWrist > 0.9 &&
+      thumbAway > 0.55 &&
+      thumbSpan > 0.8 &&
+      !(thumbIndex < 0.4 && indexOut);
+
     // 捏合滞回
     if (peace) {
       this.pinchActive = false;
@@ -382,6 +400,7 @@ export class HandController {
 
     if (peace) this.state = 'peace';
     else if (this.pinchActive) this.state = 'pinch';
+    else if (thumbsUp) this.state = 'thumbsUp';
     else if (extended >= 3) this.state = 'open';
     else if (extended <= 1) this.state = 'fist';
     else this.state = 'none';
@@ -390,6 +409,8 @@ export class HandController {
       curl: curl.map((v) => Math.round(v)),
       thumbIndex: +thumbIndex.toFixed(2),
       extended,
+      thumbCurl: Math.round(thumbCurl),
+      thumbTipUp: +thumbTipUp.toFixed(2),
     };
     this.confidence = 1;
   }

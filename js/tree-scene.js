@@ -1,5 +1,5 @@
 // 3D 粒子圣诞树 + 照片挂树场景（Three.js）
-import * as THREE from '../vendor/three.module.min.js?v=20';
+import * as THREE from '../vendor/three.module.min.js?v=21';
 
 // 主题：粒子配色 / 树顶星 / 柔光 / 背景 / 极光 / UI 强调色
 // 每个主题 6 个颜色角色：0-2 树体主色（暗→亮），3 螺旋光带/彩灯，4 白色亮点，5 暖色点缀
@@ -374,6 +374,7 @@ export class TreeScene {
     this.photoToken = 0;
     this.pickCursor = 0;
     this.wallMode = false; // 照片墙：所有照片在镜头前横排
+    this.inlineVideoActive = false; // 视频直接在卡片位置播放时隐藏 3D 封面
 
     this._init();
     this._buildParticles();
@@ -1088,6 +1089,31 @@ export class TreeScene {
     this.selected = null;
   }
 
+  // 视频直接播放时隐藏被选中的 3D 封面，由页面播放器覆盖同一位置
+  setInlineVideoActive(on) {
+    this.inlineVideoActive = !!on;
+    if (this.selected) this.selected.sprite.visible = !this.inlineVideoActive;
+  }
+
+  // 当前选中卡片在屏幕上的矩形（CSS 像素），用于把视频播放器贴到卡片位置
+  selectedScreenRect() {
+    const p = this.selected;
+    if (!p) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width || window.innerWidth;
+    const h = rect.height || window.innerHeight;
+    const pos = p.sprite.position;
+    const proj = pos.clone().project(this.camera);
+    const cx = rect.left + (proj.x * 0.5 + 0.5) * w;
+    const cy = rect.top + (-proj.y * 0.5 + 0.5) * h;
+    this.camera.getWorldDirection(this._frontDir);
+    const depth = Math.max(0.1, pos.clone().sub(this.camera.position).dot(this._frontDir));
+    const pxPerUnit = h / (2 * depth * Math.tan((this.camera.fov * Math.PI) / 360));
+    const width = p.sprite.scale.x * pxPerUnit;
+    const height = p.sprite.scale.y * pxPerUnit;
+    return { x: cx - width / 2, y: cy - height / 2, width, height };
+  }
+
   // 捏合手势：依次拿起下一张照片
   pickNext() {
     if (!this.photos.length) return;
@@ -1279,7 +1305,10 @@ export class TreeScene {
           let tx, ty, tz, ts, tiltT, op;
           if (isSel) {
             tx = this._frontPos.x + p.sideOffset;
-            ty = this._frontPos.y + Math.sin(this.time * 1.4) * 0.02;
+            // 视频播放器覆盖在卡片上时保持静止，方便点进度条/关闭按钮
+            ty =
+              this._frontPos.y +
+              (this.inlineVideoActive ? 0 : Math.sin(this.time * 1.4) * 0.02);
             tz = this._frontPos.z;
             ts = 1.62;
             tiltT = 0;
@@ -1310,6 +1339,7 @@ export class TreeScene {
           p.sprite.scale.y = damp(p.sprite.scale.y, PHOTO_H * ts, lambda, dt);
           p.sprite.material.rotation = damp(p.sprite.material.rotation, tiltT, lambda, dt);
           p.sprite.material.opacity = damp(p.sprite.material.opacity, op, lambda, dt);
+          p.sprite.visible = !(isSel && this.inlineVideoActive);
           p.sprite.renderOrder = isSel ? 9 : 2;
         });
       }
