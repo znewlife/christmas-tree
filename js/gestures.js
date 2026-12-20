@@ -115,6 +115,7 @@ export class HandController {
 
     // 对外的识别状态
     this.state = 'none';       // none | fist | open | pinch | peace | thumbsUp
+    this.thumbsUp = false;     // 当前帧是否满足竖大拇指（不受其他手势优先级影响）
     this.present = false;
     this.palmX = 0.5;          // 平滑后的掌心 x（原始视频坐标）
     this.palmY = 0.5;
@@ -271,6 +272,7 @@ export class HandController {
     this.video.srcObject = null;
     this.present = false;
     this.state = 'none';
+    this.thumbsUp = false;
     this.prevPalmX = null;
     this.pinchActive = false;
   }
@@ -309,6 +311,7 @@ export class HandController {
       if (now - this.lastSeenAt > 350) {
         this.present = false;
         this.state = 'none';
+        this.thumbsUp = false;
         this.prevPalmX = null;
         this.pinchActive = false;
         this.pinchDist = 1;
@@ -377,17 +380,17 @@ export class HandController {
     const thumbsUp =
       !peace &&
       thumbsUpFingers &&
-      thumbCurl > 125 &&
-      thumbLen > 0.5 &&
-      thumbTipUp > 0.22 &&
-      thumbAboveWrist > 0.7 &&
-      thumbAway > 0.45 &&
-      thumbSpan > 0.65 &&
-      thumbAlign > 0.35 &&
+      thumbCurl > 118 &&
+      thumbLen > 0.46 &&
+      thumbTipUp > 0.18 &&
+      thumbAboveWrist > 0.6 &&
+      thumbAway > 0.42 &&
+      thumbSpan > 0.58 &&
+      thumbAlign > 0.25 &&
       !(thumbIndex < 0.4 && indexOut);
 
     // 捏合滞回
-    if (peace) {
+    if (peace || thumbsUp) {
       this.pinchActive = false;
     } else if (this.pinchActive) {
       if (thumbIndex > 0.58 || !indexOut) this.pinchActive = false;
@@ -413,16 +416,18 @@ export class HandController {
     this.prevPalmX = this.palmX;
 
     if (peace) this.state = 'peace';
-    else if (this.pinchActive) this.state = 'pinch';
     else if (thumbsUp) this.state = 'thumbsUp';
+    else if (this.pinchActive) this.state = 'pinch';
     else if (extended >= 3) this.state = 'open';
     else if (extended <= 1) this.state = 'fist';
     else this.state = 'none';
+    this.thumbsUp = thumbsUp;
 
     this.debug = {
       curl: curl.map((v) => Math.round(v)),
       thumbIndex: +thumbIndex.toFixed(2),
       extended,
+      thumbsUp,
       thumbCurl: Math.round(thumbCurl),
       thumbTipUp: +thumbTipUp.toFixed(2),
       thumbAlign: +thumbAlign.toFixed(2),
