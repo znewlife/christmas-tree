@@ -42,10 +42,11 @@ body.theme-ice,
 body.theme-rose,
 body.theme-emerald {
   background:
-    radial-gradient(ellipse 75% 42% at 50% 16%, rgba(214, 218, 226, 0.10), transparent 66%),
-    radial-gradient(ellipse 60% 45% at 16% 14%, rgba(180, 186, 196, 0.10), transparent 64%),
-    radial-gradient(ellipse 60% 45% at 84% 12%, rgba(196, 200, 208, 0.10), transparent 64%),
-    radial-gradient(ellipse 95% 85% at 50% 42%, #0b0b10 0%, #040407 55%, #000000 100%);
+    radial-gradient(ellipse 70% 46% at 50% 12%, rgba(125, 182, 255, 0.17), transparent 66%),
+    radial-gradient(ellipse 55% 42% at 12% 16%, rgba(104, 162, 255, 0.13), transparent 64%),
+    radial-gradient(ellipse 55% 42% at 88% 14%, rgba(140, 180, 255, 0.14), transparent 64%),
+    radial-gradient(ellipse 90% 55% at 50% 100%, rgba(110, 155, 235, 0.10), transparent 68%),
+    radial-gradient(ellipse 96% 86% at 50% 44%, #0c1320 0%, #05070d 55%, #000000 100%);
 }
 
 /* ---------- 微信内置浏览器提示 ---------- */

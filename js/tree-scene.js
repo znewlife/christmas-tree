@@ -1,5 +1,5 @@
 // 3D 粒子圣诞树 + 照片挂树场景（Three.js）
-import * as THREE from '../vendor/three.module.min.js?v=18';
+import * as THREE from '../vendor/three.module.min.js?v=19';
 
 // 主题：粒子配色 / 树顶星 / 柔光 / 背景 / 极光 / UI 强调色
 // 每个主题 6 个颜色角色：0-2 树体主色（暗→亮），3 螺旋光带/彩灯，4 白色亮点，5 暖色点缀
@@ -20,7 +20,7 @@ export const THEMES = {
     star: 0xe6f0ff,
     snow: 0xe4efff,
     dust: [0xcfe4ff],
-    bg: ['#0b0b10', '#050507', '#000000'],
+    bg: ['#0d1422', '#05070d', '#000000'],
     css: { gold: '#d9e3ff', goldStrong: '#8fb7ff' },
   },
   rose: {
@@ -38,7 +38,7 @@ export const THEMES = {
     star: 0xffd7e6,
     snow: 0xffe9f2,
     dust: [0xffd9ec],
-    bg: ['#0b0b10', '#050507', '#000000'],
+    bg: ['#0d1422', '#05070d', '#000000'],
     css: { gold: '#ffd0e2', goldStrong: '#ffa8c8' },
   },
   emerald: {
@@ -56,7 +56,7 @@ export const THEMES = {
     star: 0xffe9b8,
     snow: 0xe6efff,
     dust: [0xffe6b0],
-    bg: ['#0b0b10', '#050507', '#000000'],
+    bg: ['#0d1422', '#05070d', '#000000'],
     css: { gold: '#ffd98c', goldStrong: '#ffbe5c' },
   },
 };
@@ -645,9 +645,10 @@ export class TreeScene {
       pos[i3 + 2] = Math.sin(th) * rr - 6;
       const tone = Math.random();
       if (tone > 0.86) c.set('#f2f2f2');
-      else if (tone > 0.62) c.set('#d6d6d6');
-      else if (tone > 0.4) c.set('#b4b4b4');
-      else c.set('#8f8f8f');
+      else if (tone > 0.66) c.set('#bfd9ff');
+      else if (tone > 0.44) c.set('#d6d6d6');
+      else if (tone > 0.22) c.set('#b4b4b4');
+      else c.set('#93a9cd');
       const b = rand(0.35, 0.95);
       col[i3] = c.r * b;
       col[i3 + 1] = c.g * b;
@@ -695,7 +696,7 @@ export class TreeScene {
     const mat = new THREE.PointsMaterial({
       size: 0.15,
       map: makeSoftDotTexture(),
-      color: 0xe9e9e9,
+      color: 0xe4eeff,
       transparent: true,
       opacity: 0.62,
       depthWrite: false,
@@ -805,18 +806,23 @@ export class TreeScene {
 
     // 银色/灰色星云雾（纯灰阶，固定不随主题变色）
     const clouds = [
-      { x: -5.2, y: 4.2, z: -18, sx: 13, sy: 9.5, color: 0xc6c6c6, op: 0.30, phase: 0.3, speed: 0.045, rot: 0.30 },
-      { x: 5.6, y: 3.0, z: -18.5, sx: 14, sy: 10, color: 0xa8a8a8, op: 0.30, phase: 2.2, speed: 0.040, rot: -0.35 },
-      { x: -1.5, y: -1.2, z: -17, sx: 13, sy: 8.5, color: 0x989898, op: 0.22, phase: 4.0, speed: 0.050, rot: 0.10 },
-      { x: 1.0, y: 5.2, z: -19, sx: 14, sy: 7.5, color: 0xe4e4e4, op: 0.24, phase: 1.2, speed: 0.035, rot: -0.15 },
+      { x: -5.2, y: 4.2, z: -18, sx: 13, sy: 9.5, color: 0xc3d4ef, op: 0.32, phase: 0.3, speed: 0.045, rot: 0.30 },
+      { x: 5.6, y: 3.0, z: -18.5, sx: 14, sy: 10, color: 0xa8a8a8, op: 0.28, phase: 2.2, speed: 0.040, rot: -0.35 },
+      { x: -1.5, y: -1.2, z: -17, sx: 13, sy: 8.5, color: 0x9fb9df, op: 0.24, phase: 4.0, speed: 0.050, rot: 0.10 },
+      { x: 1.0, y: 5.2, z: -19, sx: 14, sy: 7.5, color: 0xe4eaf4, op: 0.26, phase: 1.2, speed: 0.035, rot: -0.15 },
+      // 浅蓝星云雾，增加梦幻感
+      { x: -6.4, y: 1.6, z: -18.8, sx: 11, sy: 8, color: 0x9cc6ff, op: 0.22, phase: 2.9, speed: 0.038, rot: -0.2 },
+      { x: 6.2, y: 0.6, z: -18.6, sx: 11, sy: 8, color: 0x8fb8ff, op: 0.20, phase: 5.2, speed: 0.042, rot: 0.25 },
+      { x: -0.4, y: 0.2, z: -17.5, sx: 13, sy: 6.5, color: 0xb9d6ff, op: 0.16, phase: 3.8, speed: 0.03, rot: -0.06 },
     ];
     for (const d of clouds) addSprite(d);
 
     // 斜跨画面的银河主带（亮银核心 + 灰色外晕）
     const bands = [
-      { x: 0.0, y: 2.8, z: -19, sx: 28, sy: 10.5, tex: galTex, color: 0xebebeb, op: 0.82, phase: 0.0, speed: 0.025, rot: 0.18, band: true },
-      { x: -0.6, y: 2.5, z: -19.5, sx: 30, sy: 13, tex: galTex, color: 0x8c8c8c, op: 0.42, phase: 1.4, speed: 0.020, rot: 0.14, band: true },
+      { x: 0.0, y: 2.8, z: -19, sx: 28, sy: 10.5, tex: galTex, color: 0xe6eefb, op: 0.82, phase: 0.0, speed: 0.025, rot: 0.18, band: true },
+      { x: -0.6, y: 2.5, z: -19.5, sx: 30, sy: 13, tex: galTex, color: 0x8a94a4, op: 0.42, phase: 1.4, speed: 0.020, rot: 0.14, band: true },
       { x: 0.8, y: 3.2, z: -18.8, sx: 20, sy: 6, tex: galTex, color: 0xffffff, op: 0.42, phase: 3.2, speed: 0.030, rot: 0.20, band: true },
+      { x: 0.2, y: 2.1, z: -19.2, sx: 26, sy: 9, tex: galTex, color: 0x94c2ff, op: 0.30, phase: 4.1, speed: 0.028, rot: 0.16, band: true },
     ];
     for (const d of bands) addSprite(d);
 
@@ -840,9 +846,10 @@ export class TreeScene {
     const data = [];
     const silver = [
       [0.96, 0.96, 0.96],
+      [0.72, 0.84, 1.0],
       [0.86, 0.86, 0.86],
+      [0.58, 0.74, 1.0],
       [0.74, 0.74, 0.74],
-      [0.60, 0.60, 0.60],
       [1.0, 1.0, 1.0],
     ];
     for (let i = 0; i < count; i++) {
@@ -892,7 +899,7 @@ export class TreeScene {
     for (let i = 0; i < 2; i++) {
       const mat = new THREE.SpriteMaterial({
         map: tex,
-        color: 0xf2f2f2,
+        color: 0xd8e9ff,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -927,9 +934,10 @@ export class TreeScene {
     const data = [];
     const silver = [
       [1.0, 1.0, 1.0],
+      [0.76, 0.87, 1.0],
       [0.88, 0.88, 0.88],
+      [0.60, 0.76, 1.0],
       [0.76, 0.76, 0.76],
-      [0.62, 0.62, 0.62],
     ];
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
