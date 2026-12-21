@@ -1,7 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=24';
-import { Fireworks } from './fireworks.js?v=24';
-import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=24';
+import { TreeScene, THEMES } from './tree-scene.js?v=25';
+import { Fireworks } from './fireworks.js?v=25';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=25';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1117,7 +1117,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=24');
+      const { HandController } = await import('./gestures.js?v=25');
       hand = new HandController({
         video,
         overlay,
@@ -1479,6 +1479,15 @@ const musicWebFallback = $('#musicWebFallback');
 const musicLinkInput = $('#musicLinkInput');
 const musicMsg = $('#musicMsg');
 const MUSIC_KEY = 'ct3d.music.v1';
+const DEFAULT_MUSIC = {
+  type: 'netease',
+  id: '1999170057',
+  title: 'Christmas List · Anson Seabra',
+};
+const AUTOPLAY_EVENTS = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
+let autoplayPending = false; // 等待用户第一次点击/触摸后开始播放
+let autoplayArmed = false;
+let autoplayTrying = false;
 const isIOS =
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1512,6 +1521,60 @@ function setMusicMsg(text, { error = false } = {}) {
   musicMsg.hidden = false;
   musicMsg.textContent = text;
   musicMsg.classList.toggle('error', !!error);
+}
+
+function disarmAutoplay() {
+  if (!autoplayArmed) return;
+  autoplayArmed = false;
+  for (const ev of AUTOPLAY_EVENTS) {
+    window.removeEventListener(ev, onAutoplayGesture, true);
+  }
+}
+
+function armAutoplay() {
+  if (autoplayArmed) return;
+  autoplayArmed = true;
+  for (const ev of AUTOPLAY_EVENTS) {
+    window.addEventListener(ev, onAutoplayGesture, { capture: true, passive: true });
+  }
+}
+
+function onAutoplayGesture() {
+  if (!autoplayPending) {
+    disarmAutoplay();
+    return;
+  }
+  tryAutoplayPlay();
+}
+
+function tryAutoplayPlay() {
+  if (!autoplayPending || autoplayTrying || !musicAudio.src) return;
+  autoplayTrying = true;
+  let p;
+  try {
+    p = musicAudio.play();
+  } catch (err) {
+    autoplayTrying = false;
+    return;
+  }
+  if (!p || !p.then) {
+    autoplayTrying = false;
+    if (!musicAudio.paused) {
+      autoplayPending = false;
+      disarmAutoplay();
+    }
+    return;
+  }
+  p.then(() => {
+    autoplayTrying = false;
+    autoplayPending = false;
+    disarmAutoplay();
+  }).catch((err) => {
+    autoplayTrying = false;
+    if (autoplayPending && err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+      armAutoplay();
+    }
+  });
 }
 
 function saveMusicSource(entry) {
@@ -1576,6 +1639,9 @@ function openMusicApp(kind) {
   };
   const app = apps[kind];
   if (!app) return;
+  autoplayPending = false;
+  autoplayTrying = false;
+  disarmAutoplay();
   musicAudio.pause();
   if (isWeChat) {
     setStatus('微信内无法直接打开音乐 App · 请点右上角 ··· 选择「在浏览器中打开」', {
@@ -1608,7 +1674,10 @@ function openMusicApp(kind) {
 $('#musicNetEase').addEventListener('click', () => openMusicApp('netease'));
 $('#musicQQ').addEventListener('click', () => openMusicApp('qq'));
 
-function beginAudio(src, { kind, name, persistEntry = null, autoplay = true } = {}) {
+function beginAudio(src, { kind, name, persistEntry = null, autoplay = true, gestureFallback = false } = {}) {
+  autoplayPending = false;
+  autoplayTrying = false;
+  disarmAutoplay();
   try {
     musicAudio.pause();
   } catch (err) {
@@ -1627,13 +1696,48 @@ function beginAudio(src, { kind, name, persistEntry = null, autoplay = true } = 
   else if (kind === 'local') clearMusicSource();
   setMusicMsg('');
   if (autoplay) {
-    const p = musicAudio.play();
-    if (p && p.catch) {
-      p.catch(() => {
-        if (!musicKind) return; // 已经触发 error 事件，由错误提示接管
-        setMusicMsg('已加载音乐，点播放器上的播放键开始播放');
-        setStatus('已加载音乐，点播放器上的播放键开始播放', { lock: 2600 });
-      });
+    if (gestureFallback) {
+      // 首页自动播放：浏览器若拦截，则等用户第一次点击/触摸屏幕时再播
+      autoplayPending = true;
+      autoplayTrying = true;
+      let p;
+      try {
+        p = musicAudio.play();
+      } catch (err) {
+        autoplayPending = false;
+        autoplayTrying = false;
+        return;
+      }
+      if (p && p.then) {
+        p.then(() => {
+          autoplayTrying = false;
+          autoplayPending = false;
+          disarmAutoplay();
+        }).catch((err) => {
+          autoplayTrying = false;
+          if (!autoplayPending) return;
+          if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+            armAutoplay();
+            setStatus('🎵 点击屏幕任意处即可播放音乐', { lock: 4500 });
+            setMusicMsg('浏览器限制自动播放，点一下屏幕或播放器即可开始播放');
+          } else {
+            autoplayPending = false;
+            disarmAutoplay();
+          }
+        });
+      } else {
+        autoplayPending = false;
+        autoplayTrying = false;
+      }
+    } else {
+      const p = musicAudio.play();
+      if (p && p.catch) {
+        p.catch(() => {
+          if (!musicKind) return; // 已经触发 error 事件，由错误提示接管
+          setMusicMsg('已加载音乐，点播放器上的播放键开始播放');
+          setStatus('已加载音乐，点播放器上的播放键开始播放', { lock: 2600 });
+        });
+      }
     }
   }
 }
@@ -1649,13 +1753,14 @@ function remoteTitle(entry) {
   return entry.type === 'netease' ? `网易云歌曲 #${entry.id}` : '网络音频';
 }
 
-function playRemote(entry, { autoplay = true, persist = true, silent = false } = {}) {
+function playRemote(entry, { autoplay = true, persist = true, silent = false, gestureFallback = false } = {}) {
   const name = remoteTitle(entry);
   beginAudio(remoteSrc(entry), {
     kind: entry.type,
     name,
     persistEntry: persist ? entry : null,
     autoplay,
+    gestureFallback,
   });
   if (!silent) {
     const tip = `正在网页里播放${entry.type === 'netease' ? '网易云歌曲' : '网络音频'}；如果没声音，点播放器上的播放键。`;
@@ -1768,6 +1873,10 @@ musicFileInput.addEventListener('change', () => {
 });
 
 musicAudio.addEventListener('play', () => {
+  autoplayPending = false;
+  autoplayTrying = false;
+  disarmAutoplay();
+  if (musicMsg && !musicMsg.hidden && /自动播放/.test(musicMsg.textContent || '')) setMusicMsg('');
   syncMusicButton();
   if (musicName) setStatus(`正在网页内播放：${musicName}`, { lock: 1800 });
 });
@@ -1775,6 +1884,9 @@ musicAudio.addEventListener('pause', syncMusicButton);
 musicAudio.addEventListener('ended', syncMusicButton);
 musicAudio.addEventListener('error', () => {
   if (!musicAudio.src) return;
+  autoplayPending = false;
+  autoplayTrying = false;
+  disarmAutoplay();
   const remote = musicKind === 'netease' || musicKind === 'direct';
   const text = remote
     ? '这首歌无法在网页里播放（可能是 VIP、版权受限或链接失效）；可以换一首，或改用本机音频文件。'
@@ -1802,18 +1914,22 @@ musicAudio.addEventListener('error', () => {
   syncMusicButton();
 });
 
-// 刷新后恢复上次的网页内音乐来源（不自动播放，点播放器或再点一次「播放」即可）
-(function restoreSavedMusic() {
+// 打开网页自动播放默认音乐（网易云《Christmas List》）；若用户之前选过其他网页音乐则播放用户选的。
+// 浏览器拦截有声自动播放时，会等用户第一次点击/触摸屏幕时再开始播放。
+(function initPageMusic() {
   const saved = loadMusicSource();
-  if (!saved) return;
-  if (saved.type === 'netease' && /^\d+$/.test(saved.id || '')) {
+  let entry = null;
+  if (saved && saved.type === 'netease' && /^\d+$/.test(saved.id || '')) {
+    entry = saved;
     if (musicLinkInput) musicLinkInput.value = `https://music.163.com/song?id=${saved.id}`;
-  } else if (saved.type === 'direct' && saved.url) {
+  } else if (saved && saved.type === 'direct' && saved.url) {
+    entry = saved;
     if (musicLinkInput) musicLinkInput.value = saved.url;
   } else {
-    return;
+    entry = DEFAULT_MUSIC;
+    if (musicLinkInput) musicLinkInput.value = `https://music.163.com/song?id=${DEFAULT_MUSIC.id}`;
   }
-  playRemote(saved, { autoplay: false, persist: false, silent: true });
+  playRemote(entry, { autoplay: true, persist: false, silent: true, gestureFallback: true });
 })();
 
 /* ------------------------------------------------------------------ */
