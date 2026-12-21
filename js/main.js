@@ -1,7 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=27';
-import { Fireworks } from './fireworks.js?v=27';
-import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=27';
+import { TreeScene, THEMES } from './tree-scene.js?v=28';
+import { Fireworks } from './fireworks.js?v=28';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=28';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1051,6 +1051,10 @@ let aimX = 0;
 let aimY = 0;
 let aimActive = false;
 let aimTarget = -1;
+let aimRefX = null; // 手进入画面静默期结束时的掌心位置（镜像坐标），作为瞄准中心
+let aimRefY = null;
+const AIM_HALF_X = 0.13; // 掌心左右移动 ±0.13 即可覆盖整个屏幕（小范围移动选照片）
+const AIM_HALF_Y = 0.14; // 掌心上下移动 ±0.14 覆盖整个屏幕
 
 function clearThumbWindow() {
   thumbSamples = [];
@@ -1069,12 +1073,12 @@ function gestureAimRadius() {
   const rect = scene.canvas.getBoundingClientRect();
   const w = rect.width || window.innerWidth;
   const h = rect.height || window.innerHeight;
-  return Math.min(92, Math.max(52, Math.min(w, h) * 0.115));
+  return Math.min(98, Math.max(56, Math.min(w, h) * 0.125));
 }
 
-// 掌心瞄准：把取景框里的掌心位置映射到屏幕并吸附最近照片；
-// 返回目标照片下标（-1 表示附近没有照片，可正常转动圣诞树）
-function updateGestureAim(present, quiet, videoMode, raw) {
+// 掌心瞄准：以手进入画面时的位置为中心，小范围移动即可映射到整个屏幕；
+// 低延迟平滑并吸附最近照片；返回目标照片下标（-1 表示附近没有照片，可正常转动圣诞树）
+function updateGestureAim(present, quiet, videoMode, raw, dt) {
   if (!gestureAim) return -1;
   const canShow =
     gestureOn &&
@@ -1094,11 +1098,13 @@ function updateGestureAim(present, quiet, videoMode, raw) {
   const rect = scene.canvas.getBoundingClientRect();
   const w = rect.width || window.innerWidth;
   const h = rect.height || window.innerHeight;
-  // 取景框画面是镜像的：掌心原始 x 取反后再映射到整个屏幕
+  // 取景框画面是镜像的：掌心原始 x 取反。相对进入画面时的中心做高灵敏度映射
   const mx = 1 - hand.palmX;
   const my = hand.palmY;
-  const u = Math.max(0, Math.min(1, (mx - 0.16) / 0.68));
-  const v = Math.max(0, Math.min(1, (my - 0.12) / 0.76));
+  const rx = aimRefX == null ? 0.5 : aimRefX;
+  const ry = aimRefY == null ? 0.5 : aimRefY;
+  const u = Math.max(0, Math.min(1, 0.5 + (mx - rx) / (2 * AIM_HALF_X)));
+  const v = Math.max(0, Math.min(1, 0.5 + (my - ry) / (2 * AIM_HALF_Y)));
   const tx = rect.left + u * w;
   const ty = rect.top + v * h;
   if (!aimActive) {
@@ -1106,8 +1112,11 @@ function updateGestureAim(present, quiet, videoMode, raw) {
     aimY = ty;
     aimActive = true;
   } else {
-    aimX += (tx - aimX) * 0.35;
-    aimY += (ty - aimY) * 0.35;
+    // 时间常数约 15ms 的低延迟平滑：跟手快，同时压住少量抖动
+    const step = Math.max(0.008, Math.min(0.05, dt || 0.016));
+    const k = 1 - Math.exp(-step * 70);
+    aimX += (tx - aimX) * k;
+    aimY += (ty - aimY) * k;
   }
   const target = scene.pickAt(aimX, aimY, gestureAimRadius());
   aimTarget = target;
@@ -1141,6 +1150,8 @@ function resetGestureMachine(now = performance.now()) {
   wasPresent = false;
   videoFocusPrev = !!(scene.selected && scene.selected.isVideo);
   clearThumbWindow();
+  aimRefX = null;
+  aimRefY = null;
   hideGestureAim();
 }
 
@@ -1190,7 +1201,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=27');
+      const { HandController } = await import('./gestures.js?v=28');
       hand = new HandController({
         video,
         overlay,
@@ -1284,6 +1295,8 @@ function applyGesture(now, dt) {
     wasPresent = false;
     thumbArmed = true;
     hideGestureAim();
+    aimRefX = null;
+    aimRefY = null;
   }
   lastApplyAt = now;
 
@@ -1309,10 +1322,18 @@ function applyGesture(now, dt) {
     thumbArmed = true;
     gRaw = 'none';
     gRawSince = now;
+    aimRefX = null;
+    aimRefY = null;
+    hideGestureAim();
   }
   wasPresent = present;
 
   const quiet = present && (now - handPresentSince) / 1000 < HAND_QUIET;
+  // 静默期里记录手自然停放的位置，作为之后小范围瞄准的中心
+  if (present && quiet) {
+    aimRefX = 1 - hand.palmX;
+    aimRefY = hand.palmY;
+  }
   const raw = present ? (quiet ? 'none' : hand.state) : 'none';
   const thumbsSignal = present && !quiet && !!hand.thumbsUp;
 
@@ -1325,7 +1346,7 @@ function applyGesture(now, dt) {
   const heldSec = (now - gRawSince) / 1000;
 
   // 掌心瞄准（🤏 自由选照片）：靠近照片时只瞄准，不响应手掌转动
-  const aimNow = updateGestureAim(present, quiet, videoMode, raw);
+  const aimNow = updateGestureAim(present, quiet, videoMode, raw, dt);
 
   // 👍 滑动窗口：最近约 0.45 秒里多数帧识别为竖大拇指就触发，中途抖一下不会清零
   if (present && !quiet) {

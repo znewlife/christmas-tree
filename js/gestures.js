@@ -283,7 +283,7 @@ export class HandController {
     if (!this.running || !this.landmarker || !this.video) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (this.video.readyState < 2) return;
-    if (now - this.lastDetectAt < 28) return;
+    if (now - this.lastDetectAt < 16) return;
     if (this.video.currentTime === this.lastVideoTime) return;
     this.lastDetectAt = now;
     this.lastVideoTime = this.video.currentTime;
@@ -409,8 +409,8 @@ export class HandController {
     px /= ids.length;
     py /= ids.length;
     const freshPalm = this.prevPalmX === null;
-    this.palmX = freshPalm ? px : this.palmX + (px - this.palmX) * 0.55;
-    this.palmY = freshPalm ? py : this.palmY + (py - this.palmY) * 0.5;
+    this.palmX = freshPalm ? px : this.palmX + (px - this.palmX) * 0.82;
+    this.palmY = freshPalm ? py : this.palmY + (py - this.palmY) * 0.82;
     if (!freshPalm) {
       this.deltaX = this.palmX - this.prevPalmX;
     }
