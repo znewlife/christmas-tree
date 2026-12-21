@@ -1,7 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=26';
-import { Fireworks } from './fireworks.js?v=26';
-import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=26';
+import { TreeScene, THEMES } from './tree-scene.js?v=27';
+import { Fireworks } from './fireworks.js?v=27';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=27';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -30,6 +30,7 @@ const shotImage = $('#shotImage');
 const shotDownload = $('#shotDownload');
 const hintToast = $('#hintToast');
 const cameraTag = $('#cameraTag');
+const gestureAim = $('#gestureAim');
 const inlineVideoWrap = $('#inlineVideoWrap');
 const inlineVideo = $('#inlineVideo');
 const inlineVideoClose = $('#inlineVideoClose');
@@ -1046,12 +1047,83 @@ let thumbSamples = [];    // 👍 滑动窗口采样：{ t, ok, w }
 let thumbLeaveSince = 0;
 let thumbRatio = 0;
 let thumbSpan = 0;
+let aimX = 0;
+let aimY = 0;
+let aimActive = false;
+let aimTarget = -1;
 
 function clearThumbWindow() {
   thumbSamples = [];
   thumbRatio = 0;
   thumbSpan = 0;
   thumbLeaveSince = 0;
+}
+
+function hideGestureAim() {
+  aimTarget = -1;
+  aimActive = false;
+  if (gestureAim && !gestureAim.hidden) gestureAim.hidden = true;
+}
+
+function gestureAimRadius() {
+  const rect = scene.canvas.getBoundingClientRect();
+  const w = rect.width || window.innerWidth;
+  const h = rect.height || window.innerHeight;
+  return Math.min(92, Math.max(52, Math.min(w, h) * 0.115));
+}
+
+// 掌心瞄准：把取景框里的掌心位置映射到屏幕并吸附最近照片；
+// 返回目标照片下标（-1 表示附近没有照片，可正常转动圣诞树）
+function updateGestureAim(present, quiet, videoMode, raw) {
+  if (!gestureAim) return -1;
+  const canShow =
+    gestureOn &&
+    hand &&
+    present &&
+    !quiet &&
+    !videoMode &&
+    gCommitted !== 'pinch' &&
+    gCommitted !== 'peace' &&
+    gCommitted !== 'thumbsUp' &&
+    raw !== 'peace' &&
+    raw !== 'thumbsUp';
+  if (!canShow) {
+    hideGestureAim();
+    return -1;
+  }
+  const rect = scene.canvas.getBoundingClientRect();
+  const w = rect.width || window.innerWidth;
+  const h = rect.height || window.innerHeight;
+  // 取景框画面是镜像的：掌心原始 x 取反后再映射到整个屏幕
+  const mx = 1 - hand.palmX;
+  const my = hand.palmY;
+  const u = Math.max(0, Math.min(1, (mx - 0.16) / 0.68));
+  const v = Math.max(0, Math.min(1, (my - 0.12) / 0.76));
+  const tx = rect.left + u * w;
+  const ty = rect.top + v * h;
+  if (!aimActive) {
+    aimX = tx;
+    aimY = ty;
+    aimActive = true;
+  } else {
+    aimX += (tx - aimX) * 0.35;
+    aimY += (ty - aimY) * 0.35;
+  }
+  const target = scene.pickAt(aimX, aimY, gestureAimRadius());
+  aimTarget = target;
+  let cx = aimX;
+  let cy = aimY;
+  if (target >= 0) {
+    const center = scene.photoScreenCenter(target);
+    if (center) {
+      cx = center.x;
+      cy = center.y;
+    }
+  }
+  gestureAim.hidden = false;
+  gestureAim.classList.toggle('on-target', target >= 0);
+  gestureAim.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
+  return target;
 }
 
 function resetGestureMachine(now = performance.now()) {
@@ -1069,6 +1141,7 @@ function resetGestureMachine(now = performance.now()) {
   wasPresent = false;
   videoFocusPrev = !!(scene.selected && scene.selected.isVideo);
   clearThumbWindow();
+  hideGestureAim();
 }
 
 function gestureErrorMessage(err) {
@@ -1117,7 +1190,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=26');
+      const { HandController } = await import('./gestures.js?v=27');
       hand = new HandController({
         video,
         overlay,
@@ -1161,7 +1234,7 @@ async function enableGesture() {
     resetGestureMachine(performance.now());
     btnGesture.textContent = '✋ 手势已开启';
     btnGesture.classList.add('on');
-    setStatus('把手放进取景框 · 握拳聚树 / 张掌散开 / 捏合照 / 移动手掌转动', { lock: 2200 });
+    setStatus('移动手掌瞄准照片、捏合拿起 · 握拳聚树 / 张掌散开 / 比耶照片墙 / 👍 播视频', { lock: 2200 });
   } catch (err) {
     console.error(err);
     if (hand) hand.stop();
@@ -1210,6 +1283,7 @@ function applyGesture(now, dt) {
     clearThumbWindow();
     wasPresent = false;
     thumbArmed = true;
+    hideGestureAim();
   }
   lastApplyAt = now;
 
@@ -1224,6 +1298,7 @@ function applyGesture(now, dt) {
     thumbArmed = true;
     clearThumbWindow();
     lastGestureUi = 0;
+    hideGestureAim();
   }
 
   const present = hand.present;
@@ -1248,6 +1323,9 @@ function applyGesture(now, dt) {
   }
   if (present) gLostSince = 0;
   const heldSec = (now - gRawSince) / 1000;
+
+  // 掌心瞄准（🤏 自由选照片）：靠近照片时只瞄准，不响应手掌转动
+  const aimNow = updateGestureAim(present, quiet, videoMode, raw);
 
   // 👍 滑动窗口：最近约 0.45 秒里多数帧识别为竖大拇指就触发，中途抖一下不会清零
   if (present && !quiet) {
@@ -1328,8 +1406,14 @@ function applyGesture(now, dt) {
       scene.setMorph(1);
       setStatus('🖐 张开手掌 · 散成星河', { lock: 1400 });
     } else if (g === 'pinch') {
-      scene.pickNext();
-      setStatus('🤏 已拿起照片 · 松开手指放回', { lock: 1400 });
+      let idx = aimNow;
+      if (idx < 0 && aimActive) idx = scene.pickAt(aimX, aimY, gestureAimRadius() * 1.25);
+      if (idx >= 0) {
+        scene.selectIndex(idx);
+        setStatus('🤏 已拿起照片 · 松开手指放回', { lock: 1400 });
+      } else {
+        setStatus('🤏 把手掌移到照片上再捏合（对准时会出现金色瞄准圈）', { lock: 2200 });
+      }
     } else if (g === 'peace') {
       scene.setPhotoWall(!scene.wallMode);
       setStatus(
@@ -1348,7 +1432,8 @@ function applyGesture(now, dt) {
       raw === gCommitted &&
       raw !== 'pinch' &&
       raw !== 'peace' &&
-      raw !== 'thumbsUp';
+      raw !== 'thumbsUp' &&
+      aimTarget < 0;
   if (canRotate && hand.prevPalmX !== null) {
     const delta = -hand.deltaX;
     if (Math.abs(delta) < 0.18) scene.addRotation(delta * 4.8);
@@ -1375,6 +1460,8 @@ function applyGesture(now, dt) {
         else cameraTag.textContent = '🎬 视频模式';
       } else if (thumbShowing) {
         cameraTag.textContent = gCommitted === 'thumbsUp' ? '👍 已确认' : thumbProgress;
+      } else if (raw === 'none' && aimTarget >= 0) {
+        cameraTag.textContent = '🎯 已对准照片';
       } else if (raw !== 'none' && raw !== gCommitted) {
         cameraTag.textContent = `${badgeMap[raw] || '✋'} 确认中…`;
       } else {
@@ -1408,6 +1495,8 @@ function applyGesture(now, dt) {
       setStatus('🖐 张开手掌 · 散成星河');
     } else if (raw === 'peace') {
       setStatus(scene.wallMode ? '✌️ 照片墙已打开 · 再比一次收起' : '✌️ 比耶 · 照片墙');
+    } else if (raw === 'none' && aimTarget >= 0) {
+      setStatus('🤏 已对准照片 · 捏合拿起（松开手指放回）');
     } else {
       setStatus('✋ 移动手掌转动 · 握拳聚树 / 张掌散开 / 捏合照 / 比耶照片墙 / 👍 播视频');
     }
@@ -2024,6 +2113,10 @@ if (new URLSearchParams(location.search).has('debug')) {
       ratio: +thumbRatio.toFixed(2),
       span: +thumbSpan.toFixed(2),
       videoMode: !!(scene.selected && scene.selected.isVideo),
+      aimActive,
+      aimTarget,
+      aimX: Math.round(aimX),
+      aimY: Math.round(aimY),
     }),
   };
 }

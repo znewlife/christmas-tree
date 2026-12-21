@@ -1,5 +1,5 @@
 // 3D 粒子圣诞树 + 照片挂树场景（Three.js）
-import * as THREE from '../vendor/three.module.min.js?v=26';
+import * as THREE from '../vendor/three.module.min.js?v=27';
 
 // 主题：粒子配色 / 树顶星 / 柔光 / 背景 / 极光 / UI 强调色
 // 每个主题 6 个颜色角色：0-2 树体主色（暗→亮），3 螺旋光带/彩灯，4 白色亮点，5 暖色点缀
@@ -1112,6 +1112,20 @@ export class TreeScene {
     const width = p.sprite.scale.x * pxPerUnit;
     const height = p.sprite.scale.y * pxPerUnit;
     return { x: cx - width / 2, y: cy - height / 2, width, height };
+  }
+
+  // 指定照片在屏幕上的中心坐标（CSS 像素），用于手势瞄准
+  photoScreenCenter(index) {
+    const p = this.photos[index];
+    if (!p) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width || window.innerWidth;
+    const h = rect.height || window.innerHeight;
+    const v = p.sprite.position.clone().project(this.camera);
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * w,
+      y: rect.top + (-v.y * 0.5 + 0.5) * h,
+    };
   }
 
   // 捏合手势：依次拿起下一张照片

@@ -408,9 +408,10 @@ export class HandController {
     }
     px /= ids.length;
     py /= ids.length;
-    this.palmX = this.prevPalmX === null ? px : this.palmX + (px - this.palmX) * 0.55;
-    this.palmY = py;
-    if (this.prevPalmX !== null) {
+    const freshPalm = this.prevPalmX === null;
+    this.palmX = freshPalm ? px : this.palmX + (px - this.palmX) * 0.55;
+    this.palmY = freshPalm ? py : this.palmY + (py - this.palmY) * 0.5;
+    if (!freshPalm) {
       this.deltaX = this.palmX - this.prevPalmX;
     }
     this.prevPalmX = this.palmX;
