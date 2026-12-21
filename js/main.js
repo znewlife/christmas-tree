@@ -1,7 +1,7 @@
 // 页面交互主逻辑：照片、手势、触摸、音乐、保存画面
-import { TreeScene, THEMES } from './tree-scene.js?v=25';
-import { Fireworks } from './fireworks.js?v=25';
-import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=25';
+import { TreeScene, THEMES } from './tree-scene.js?v=26';
+import { Fireworks } from './fireworks.js?v=26';
+import { initGestureCache, gestureCacheDebug } from './gesture-cache.js?v=26';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1117,7 +1117,7 @@ async function enableGesture() {
   statusLockUntil = 0;
   try {
     if (!hand) {
-      const { HandController } = await import('./gestures.js?v=25');
+      const { HandController } = await import('./gestures.js?v=26');
       hand = new HandController({
         video,
         overlay,
@@ -1481,8 +1481,8 @@ const musicMsg = $('#musicMsg');
 const MUSIC_KEY = 'ct3d.music.v1';
 const DEFAULT_MUSIC = {
   type: 'netease',
-  id: '1999170057',
-  title: 'Christmas List · Anson Seabra',
+  id: '3470428157',
+  title: '落单恋人 · 冰城之子Moyu',
 };
 const AUTOPLAY_EVENTS = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
 let autoplayPending = false; // 等待用户第一次点击/触摸后开始播放
@@ -1914,7 +1914,7 @@ musicAudio.addEventListener('error', () => {
   syncMusicButton();
 });
 
-// 打开网页自动播放默认音乐（网易云《Christmas List》）；若用户之前选过其他网页音乐则播放用户选的。
+// 打开网页自动播放默认音乐（网易云《落单恋人》）；若用户之前选过其他网页音乐则播放用户选的。
 // 浏览器拦截有声自动播放时，会等用户第一次点击/触摸屏幕时再开始播放。
 (function initPageMusic() {
   const saved = loadMusicSource();
